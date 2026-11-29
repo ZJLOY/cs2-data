@@ -1,7 +1,7 @@
 {
  "filters": {
   "min_price": 1,
-  "max_price": 60,
+  "max_price": 100,
   "min_volume_30d": 30,
   "top": 50
  },
