@@ -15,6 +15,7 @@ import json
 import sys
 import time
 from datetime import datetime
+from itertools import zip_longest
 
 import cfround
 from cf_trial import history_priority
@@ -150,15 +151,15 @@ def main():
     data.setdefault("fetched", {})
     t_now, every = int(time.time()), float(CFG.get("day_sales_hours", 6)) * 3600
     budget = (deal.get("patterns_max_price_rub") or 10 ** 9) / rate
-    priority = priority_sales(lis_lots, lots, pat_db, data["fetched"], t_now, every, budget)
-    float_priority = history_priority(deal, lots, wanted - set(priority), sp, data["sales"],
+    pattern_priority = priority_sales(lis_lots, lots, pat_db, data["fetched"], t_now, every, budget)
+    float_priority = history_priority(deal, lots, wanted - set(pattern_priority), sp, data["sales"],
                                      data["fetched"], t_now, every)
-    priority += float_priority
+    priority = [n for pair in zip_longest(pattern_priority, float_priority) for n in pair if n is not None]
     priority_set = set(priority)
     due = priority + sorted((n for n in wanted | pat_names if n not in priority_set and t_now - data["fetched"].get(n, 0) >= every),
                  key=lambda n: (data["fetched"].get(n, 0), n not in pat_names,
                                 -((sp.get(n) or {}).get("v30") or 0), n))
-    print(f"История CSFloat: в начале очереди редкие лоты — {len(priority) - len(float_priority)}, "
+    print(f"История CSFloat: в начале очереди редкие лоты — {len(pattern_priority)}, "
           f"лоты с потенциальной прибылью и малой выборкой — {len(float_priority)}")
     deadline = t0 + float(CFG.get("day_time_budget_s", 600))
     done, got, left = harvest.collect_sales(data, due, deadline, int(CFG.get("day_sales_max", 200)))
