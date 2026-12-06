@@ -901,6 +901,7 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None):
     # (sort_by, min_price/max_price в центах, def_index+paint_index+paint_seed «286,41» и т.п.) с "pages" — сколько страниц
     out, seen = {}, set()
     info = {"requests": 0, "left": None, "reset": None, "done": set(), "idx": {}, "pred": {}, "tags": {}, "details": {}}
+    trial = {arm: {"requests": 0, "lots": set()} for arm in ("best_deal", "float_target")}
     stop = False
     queue = list(jobs)
     while queue:
@@ -940,6 +941,8 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None):
                     log(f"  CSFloat: {name or params.get('sort_by')}: {str(e)[:80]}")
                 break
             info["requests"] += 1
+            if tag in trial:
+                trial[tag]["requests"] += 1
             if name:
                 info["done"].add(name)
             try:
@@ -950,7 +953,11 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None):
             for x in (d.get("data") if isinstance(d, dict) else d) or []:
                 it = x.get("item") or {}
                 lid, price = str(x.get("id")), (x.get("price") or 0) / 100
-                if x.get("type", "buy_now") != "buy_now" or x.get("state", "listed") != "listed" or lid in seen or price <= 0:
+                if x.get("type", "buy_now") != "buy_now" or x.get("state", "listed") != "listed" or price <= 0:
+                    continue
+                if tag in trial:
+                    trial[tag]["lots"].add(lid)
+                if lid in seen:
                     continue
                 seen.add(lid)
                 n = it.get("market_hash_name") or name
@@ -981,6 +988,8 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None):
                 break
     for v in out.values():
         v.sort(key=lambda r: r[0])
+    info["trial"] = {arm: {"requests": data["requests"], "lots": sorted(data["lots"])}
+                     for arm, data in trial.items()}
     return out, info
 
 

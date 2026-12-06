@@ -134,13 +134,15 @@ def main():
     pat_names = {n for n in sp if pattern_base(n) in pat_db} | guide_names
     t = time.time()
     lots, info = cfround.run(deal, KEY, wanted, pat_names, pat_db, cbase, {n: r.get("v30") or 0 for n, r in sp.items()},
-                             rate, state, max_requests=int(CFG.get("day_cf_requests", 95)), reserve=10)
+                             rate, state, max_requests=int(CFG.get("day_cf_requests", 95)), reserve=10,
+                             history=data["sales"], asks=mk.get("csfloat"))
     print(f"  за {time.time() - t:.0f} с")
     if info["requests"]:
         save("cf_lots.json", {"ts": int(time.time()), "lots": lots,
                               "info": {"requests": info["requests"], "left": info["left"], "reset": info["reset"],
                                        "done": sorted(info["done"]), "idx": info["idx"], "pred": info["pred"],
-                                       "tags": info["tags"], "details": info.get("details", {})}})
+                                       "tags": info["tags"], "details": info.get("details", {}),
+                                       "trial": info.get("trial", {})}})
     save("day_state.json", state)
 
     # история продаж CSFloat: ходовые предметы (сначала самые продаваемые), каждый — раз в day_sales_hours часов

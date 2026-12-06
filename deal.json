@@ -28,5 +28,15 @@
  "csfloat_hunt_skins": 15,
  "csfloat_rot_low_float": false,
  "csfloat_hunt_max_tier": 2,
- "csfloat_hunt_chunk": 40
+ "csfloat_hunt_chunk": 40,
+ "csfloat_target_pages": 2,
+ "float_confirm_min_usd": 3,
+ "float_confirm_min_roi": 0.1,
+ "float_deal_min_sales": 3,
+ "fees": {
+  "csfloat": 0.02
+ },
+ "withdraw_fees": {
+  "csfloat": 0.025
+ }
 }

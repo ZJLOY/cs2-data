@@ -5,7 +5,10 @@
 Общий файл: его запускает и закрытый анализатор (если свежих лотов от сборщика нет), и открытый дневной сборщик
 ZJLOY/cs2-data (копия этого файла и sources.py; обновляется командой «python skins.py push»).
 """
+import time
+
 import sources
+from cf_trial import target_jobs
 
 DEAL_ALL = {"Skinport", "Buff163", "CSFloat", "Market.CSGO", "Waxpeer", "DMarket", "CS.Money", "Lis-Skins"}
 
@@ -53,7 +56,8 @@ def _turn(items, size, state, key):
     return (items[start:] + items[:start])[:size], start
 
 
-def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print, max_requests=None, reserve=10):
+def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print, max_requests=None, reserve=10,
+        *, history=None, asks=None):
     """
     Проход по лотам CSFloat. state — словарь с местами в очередях (cf_rot, cf_prot, cf_hunt) и номерами скинов
     (cf_idx: {скин: [def_index, paint_index]}); функция его обновляет.
@@ -79,7 +83,11 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
     # поиск по всему рынку: свежие лоты, «лучшие сделки» и «наибольшие скидки» по оценке CSFloat, самый низкий float
     lo_c = int(float(cfg.get("csfloat_scan_min_usd", 1)) * 100)
     hi_c = int(float(cfg.get("csfloat_scan_max_usd") or cfg["filters"].get("max_price", 60)) * 100)
-    scan = cfg.get("csfloat_scan", {"most_recent": 2, "best_deal": 3, "highest_discount": 2, "lowest_float": 2})
+    scan = dict(cfg.get("csfloat_scan", {"most_recent": 2, "best_deal": 3, "highest_discount": 2, "lowest_float": 2}))
+    count = min(max(0, int(cfg.get("csfloat_target_pages", 0))), max(0, scan.get("best_deal", 0) - 1))
+    offset = int(state.get("cf_target_rot") or 0)
+    targets = target_jobs(cfg, wanted, pat_db, history or {}, asks or {}, int(time.time()), count, offset) if count else []
+    scan["best_deal"] = scan.get("best_deal", 0) - len(targets)
     scan_jobs = [{"sort_by": s, "min_price": lo_c, "max_price": hi_c, "pages": n, "tag": s} for s, n in scan.items() if n]
     # охота за номерами: один запрос на скин сразу по его редким номерам (пачками по csfloat_hunt_chunk)
     cf_idx = state.setdefault("cf_idx", {})
@@ -95,11 +103,17 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
                               "sort_by": "lowest_price", "max_price": int(p_budget * 100), "tag": "hunt"})
     # порядок важен при нехватке лимита: сначала свежие лоты и охота, потом поиск по рынку, потом перебор предметов
     first = [j for j in scan_jobs if j["sort_by"] == "most_recent"]
-    jobs = first + hunt_jobs + [j for j in scan_jobs if j not in first] + item_jobs
+    control = [j for j in scan_jobs if targets and j["sort_by"] == "best_deal"]
+    jobs = first + control + targets + hunt_jobs + [j for j in scan_jobs if j not in first and j not in control] + item_jobs
     log(f"CSFloat: поиск по рынку ({sum(j['pages'] for j in scan_jobs)} стр.), охота за номерами — {len(hunt_jobs)} запросов "
         f"(скины с {h_start + 1}-го из {len(hunt_bases)}), лоты по {len(core)} самым ходовым, {len(chunk)} ходовым по очереди "
         f"(с {c_start + 1}-го из {len(rest)}) и {len(pn)} с паттернами (с {p_start + 1}-го из {len(p_all)})...")
     c_all, info = sources.csfloat_lots(jobs, key, reserve=reserve, log=log, max_requests=max_requests)
+    if targets:
+        trial = info.get("trial", {})
+        state["cf_target_rot"] = offset + trial.get("float_target", {}).get("requests", 0)
+        log("Целевой поиск / Best Deal: " + ", ".join(
+            f"{arm}: {value['requests']} запросов, {len(value['lots'])} лотов" for arm, value in trial.items()))
     done = info.get("done") or set()
     for n, di in (info.get("idx") or {}).items():
         cf_idx[pattern_base(n)] = list(di)
