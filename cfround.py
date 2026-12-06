@@ -104,7 +104,10 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
     # порядок важен при нехватке лимита: сначала свежие лоты и охота, потом поиск по рынку, потом перебор предметов
     first = [j for j in scan_jobs if j["sort_by"] == "most_recent"]
     control = [j for j in scan_jobs if targets and j["sort_by"] == "best_deal"]
-    jobs = first + control + targets + hunt_jobs + [j for j in scan_jobs if j not in first and j not in control] + item_jobs
+    # Начинаем сравнение с одного целевого запроса и контрольной выдачи: при малом остатке
+    # квоты так успевают поработать оба способа, а страницы Best Deal остаются непрерывными.
+    jobs = targets[:1] + control + targets[1:] + first + hunt_jobs
+    jobs += [j for j in scan_jobs if j not in first and j not in control] + item_jobs
     log(f"CSFloat: поиск по рынку ({sum(j['pages'] for j in scan_jobs)} стр.), охота за номерами — {len(hunt_jobs)} запросов "
         f"(скины с {h_start + 1}-го из {len(hunt_bases)}), лоты по {len(core)} самым ходовым, {len(chunk)} ходовым по очереди "
         f"(с {c_start + 1}-го из {len(rest)}) и {len(pn)} с паттернами (с {p_start + 1}-го из {len(p_all)})...")
