@@ -1,15 +1,55 @@
 """Подбор диапазонов float для проверки недорогих лотов CSFloat."""
 from bisect import bisect_left, bisect_right
 from math import ceil, floor
+from statistics import median_low
 
 
 ARMS = ("best_deal", "float_target")
 
 
+def csfloat_net_factor(cfg):
+    return (1 - cfg.get("fees", {}).get("csfloat", 0.02)) * (
+        1 - cfg.get("withdraw_fees", {}).get("csfloat", 0.025))
+
+
+def history_priority(cfg, lots, wanted, market, history, fetched, now, every, limit=15):
+    """Названия с недорогими активными лотами и нехваткой свежих аналогов."""
+    net = csfloat_net_factor(cfg)
+    min_usd = cfg.get("float_confirm_min_usd", 3)
+    min_roi = cfg.get("float_confirm_min_roi", 0.10)
+    min_sales = cfg.get("float_deal_min_sales", 3)
+    recent = now - 7 * 86400
+    older = now - 14 * 86400
+    ranked = {}
+    for name in sorted(lots.keys() & wanted):
+        if "Doppler" in name or now - fetched.get(name, 0) < every:
+            continue
+        typical = market.get(name, {}).get("m7") or market.get(name, {}).get("m30")
+        sales = [(ts, price, fl, seed) for ts, price, fl, seed, *extra in history.get(name, ())
+                 if older <= ts <= now and fl is not None and (not extra or (extra[0] or 0) <= 0.3 * price)]
+        for price, fl, *_ in lots[name]:
+            if fl is None or not cfg["filters"]["min_price"] <= price <= cfg["filters"]["max_price"]:
+                continue
+            radius = min(0.003, fl / 4, (1 - fl) / 4) if name.endswith("(Factory New)") else 0.01
+            close = {(other, seed): cost for ts, cost, other, seed in sales
+                     if ts >= recent and abs(other - fl) <= radius}
+            if len(close) >= min_sales:
+                continue
+            known = close or {(other, seed): cost for _, cost, other, seed in sales if abs(other - fl) <= radius}
+            reference = median_low(known.values()) if known else typical
+            if not reference:
+                continue
+            profit = reference * net - price
+            if profit > min_usd and profit >= min_roi * price:
+                score = (len(close) > 0, profit, market.get(name, {}).get("v30") or 0, -fetched.get(name, 0))
+                if name not in ranked or score > ranked[name]:
+                    ranked[name] = score
+    return sorted(ranked, key=ranked.get, reverse=True)[:limit]
+
+
 def target_jobs(cfg, wanted, patterns, history, asks, now, count, offset):
     """По одному диапазону с недавними сравнимыми продажами на название."""
-    fee = 1 - (1 - cfg.get("fees", {}).get("csfloat", 0.02)) * (
-        1 - cfg.get("withdraw_fees", {}).get("csfloat", 0.025))
+    net_factor = csfloat_net_factor(cfg)
     min_usd = cfg.get("float_confirm_min_usd", 3)
     min_roi = cfg.get("float_confirm_min_roi", 0.10)
     min_sales = cfg.get("float_deal_min_sales", 3)
@@ -43,7 +83,7 @@ def target_jobs(cfg, wanted, patterns, history, asks, now, count, offset):
             if right - left < min_sales:
                 continue
             prices = sorted(price for _, price in ordered[left:right])
-            net = prices[(len(prices) - 1) // 3] * (1 - fee)
+            net = prices[(len(prices) - 1) // 3] * net_factor
             cap = min(ceil((net - min_usd) * 100) - 1, floor(net * 100 / (1 + min_roi)),
                       int(limits["max_price"] * 100))
             if cap < limits["min_price"] * 100:

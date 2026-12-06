@@ -17,6 +17,7 @@ import time
 from datetime import datetime
 
 import cfround
+from cf_trial import history_priority
 import forky
 import harvest
 import sources
@@ -150,11 +151,15 @@ def main():
     t_now, every = int(time.time()), float(CFG.get("day_sales_hours", 6)) * 3600
     budget = (deal.get("patterns_max_price_rub") or 10 ** 9) / rate
     priority = priority_sales(lis_lots, lots, pat_db, data["fetched"], t_now, every, budget)
+    float_priority = history_priority(deal, lots, wanted - set(priority), sp, data["sales"],
+                                     data["fetched"], t_now, every)
+    priority += float_priority
     priority_set = set(priority)
     due = priority + sorted((n for n in wanted | pat_names if n not in priority_set and t_now - data["fetched"].get(n, 0) >= every),
                  key=lambda n: (data["fetched"].get(n, 0), n not in pat_names,
                                 -((sp.get(n) or {}).get("v30") or 0), n))
-    print(f"История CSFloat: в начале очереди {len(priority)} предметов с редкими лотами в бюджете")
+    print(f"История CSFloat: в начале очереди редкие лоты — {len(priority) - len(float_priority)}, "
+          f"лоты с потенциальной прибылью и малой выборкой — {len(float_priority)}")
     deadline = t0 + float(CFG.get("day_time_budget_s", 600))
     done, got, left = harvest.collect_sales(data, due, deadline, int(CFG.get("day_sales_max", 200)))
     data["updated"] = t_now
@@ -167,7 +172,9 @@ def main():
     print(f"Продажи CSFloat: обновлено предметов {done}, новых продаж {got}; в очереди {max(0, len(due) - done)}; "
           f"осталось запросов {left}")
     json.dump({"updated": now.strftime("%Y-%m-%d %H:%M МСК"), "lots": sum(map(len, lots.values())),
-               "cf_requests": info["requests"], "sales_items": done, "queue": max(0, len(due) - done)},
+               "cf_requests": info["requests"], "sales_items": done, "queue": max(0, len(due) - done),
+               "float_priority": len(float_priority),
+               "float_priority_done": sum(data["fetched"].get(n, 0) >= t_now for n in float_priority)},
               open("day_status.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print(f"Готово за {time.time() - t0:.0f} с")
 

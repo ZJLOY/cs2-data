@@ -74,8 +74,8 @@
   "hunt_max_tier": 2,
   "hunt_max_requests": 120,
   "hunt_chunk": 40,
-  "_help_day": "Дневной сборщик (day.py) — в свободные часы: day_cf_requests — запросов лотов CSFloat за запуск (лимит ~200 в час на ключ, запуск каждые 30 минут); day_sales_hours — как часто обновлять продажи ходового предмета; day_sales_max — предметов за запуск; day_time_budget_s — время на запуск.",
-  "day_cf_requests": 95,
+  "_help_day": "Дневной сборщик (day.py) — в свободные часы: day_cf_requests — запросов лотов CSFloat за запуск каждые 30 минут. Остальная квота предназначена для коротких проверок на компьютере и резерва. day_sales_hours — как часто обновлять продажи ходового предмета; day_sales_max — предметов за запуск; day_time_budget_s — время на запуск.",
+  "day_cf_requests": 86,
   "day_sales_hours": 6,
   "day_sales_max": 200,
   "day_time_budget_s": 600
