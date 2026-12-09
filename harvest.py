@@ -268,7 +268,7 @@ def load_sales():
     return data
 
 
-def collect_sales(data, names, deadline, max_requests):
+def collect_sales(data, names, deadline, max_requests, *, attempted=None):
     """Скачивает продажи CSFloat по названиям (по порядку), пока есть время и запросы; дописывает в data.
     Возвращает (обновлено предметов, новых продаж, осталось запросов)."""
     fetched, t_now = data.setdefault("fetched", {}), int(time.time())
@@ -278,6 +278,8 @@ def collect_sales(data, names, deadline, max_requests):
     for attempt, n in enumerate(ready):
         if time.time() > deadline or (left is not None and left <= CFG["reserve"]) or attempt >= max_requests:
             break
+        if attempted is not None:
+            attempted.add(n)
         try:
             rows, left, di = csfloat_sales(n)
             if di:

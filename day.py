@@ -23,6 +23,7 @@ import forky
 import harvest
 import sources
 from harvest import CFG, KEY, MSK
+from history_trial import TRIAL_ROUNDS, prepare_history_trial, record_history_trial
 
 
 def load(path, default):
@@ -145,14 +146,14 @@ def main():
                                        "done": sorted(info["done"]), "idx": info["idx"], "pred": info["pred"],
                                        "tags": info["tags"], "details": info.get("details", {}),
                                        "trial": info.get("trial", {})}})
-    save("day_state.json", state)
-
     # история продаж CSFloat: ходовые предметы (сначала самые продаваемые), каждый — раз в day_sales_hours часов
     data.setdefault("fetched", {})
     t_now, every = int(time.time()), float(CFG.get("day_sales_hours", 6)) * 3600
     budget = (deal.get("patterns_max_price_rub") or 10 ** 9) / rate
     pattern_priority = priority_sales(lis_lots, lots, pat_db, data["fetched"], t_now, every, budget)
-    float_priority = history_priority(deal, lots, wanted - set(pattern_priority), sp, data["sales"],
+    trial = state.setdefault("history_trial", [])
+    priority_rules = {**deal, "float_confirm_min_usd": 2} if len(trial) < TRIAL_ROUNDS else deal
+    float_priority = history_priority(priority_rules, lots, wanted - set(pattern_priority), sp, data["sales"],
                                      data["fetched"], t_now, every)
     priority = [n for pair in zip_longest(pattern_priority, float_priority) for n in pair if n is not None]
     priority_set = set(priority)
@@ -162,7 +163,15 @@ def main():
     print(f"История CSFloat: в начале очереди редкие лоты — {len(pattern_priority)}, "
           f"лоты с потенциальной прибылью и малой выборкой — {len(float_priority)}")
     deadline = t0 + float(CFG.get("day_time_budget_s", 600))
-    done, got, left = harvest.collect_sales(data, due, deadline, int(CFG.get("day_sales_max", 200)))
+    pairs, before = prepare_history_trial(trial, pattern_priority, float_priority, due, lots, data, t_now)
+    if pairs:
+        front = [name for pair in zip_longest(pattern_priority, (n for pair in pairs for n in pair))
+                 for name in pair if name is not None]
+        due = list(dict.fromkeys(front + due))
+    attempted = set()
+    done, got, left = harvest.collect_sales(data, due, deadline, int(CFG.get("day_sales_max", 200)), attempted=attempted)
+    record_history_trial(trial, pairs, before, lots, data, attempted, t_now)
+    save("day_state.json", state)
     data["updated"] = t_now
     save("sales.json.gz", data)
     pat["db"] = forky.merge(pat_db, data["sales"])
@@ -175,7 +184,8 @@ def main():
     json.dump({"updated": now.strftime("%Y-%m-%d %H:%M МСК"), "lots": sum(map(len, lots.values())),
                "cf_requests": info["requests"], "sales_items": done, "queue": max(0, len(due) - done),
                "float_priority": len(float_priority),
-               "float_priority_done": sum(data["fetched"].get(n, 0) >= t_now for n in float_priority)},
+               "float_priority_done": sum(data["fetched"].get(n, 0) >= t_now for n in float_priority),
+               "history_trial_rounds": len(trial), "history_trial_pairs": sum(len(r["pairs"]) for r in trial)},
               open("day_status.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print(f"Готово за {time.time() - t0:.0f} с")
 
