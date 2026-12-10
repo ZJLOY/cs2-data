@@ -18,7 +18,7 @@ from datetime import datetime
 from itertools import zip_longest
 
 import cfround
-from cf_trial import history_priority
+from cf_trial import has_wear, history_priority
 import forky
 import harvest
 import sources
@@ -146,26 +146,33 @@ def main():
                                        "done": sorted(info["done"]), "idx": info["idx"], "pred": info["pred"],
                                        "tags": info["tags"], "details": info.get("details", {}),
                                        "trial": info.get("trial", {})}})
-    # история продаж CSFloat: ходовые предметы (сначала самые продаваемые), каждый — раз в day_sales_hours часов
+    # История CSFloat: активные лоты с потенциальной прибылью, редкие паттерны, затем обычная ротация.
     data.setdefault("fetched", {})
     t_now, every = int(time.time()), float(CFG.get("day_sales_hours", 6)) * 3600
     budget = (deal.get("patterns_max_price_rub") or 10 ** 9) / rate
     pattern_priority = priority_sales(lis_lots, lots, pat_db, data["fetched"], t_now, every, budget)
+    pattern_first = set(pattern_priority)
     trial = state.setdefault("history_trial", [])
-    float_priority = history_priority(deal, lots, wanted - set(pattern_priority), sp, data["sales"],
-                                     data["fetched"], t_now, min(every, 3600), near_first=True)
-    priority = [n for pair in zip_longest(float_priority, pattern_priority) for n in pair if n is not None]
-    intervals = dict.fromkeys(wanted | pat_names, every / 3600)
+    wear_wanted = {name for name in wanted if has_wear(name)}
+    active_skins = {name for name in lots if has_wear(name)}
+    seeds = {base: {int(seed) for group in groups for seed in group["seeds"]} for base, groups in pat_db.items()}
+    rare_seeds = {name: seeds[pattern_base(name)] for name in active_skins if pattern_base(name) in seeds}
+    float_priority = history_priority(deal, lots, active_skins - pattern_first, sp, data["sales"],
+                                     data["fetched"], t_now, min(every, 3600), limit=None,
+                                     near_first=True, rare_seeds=rare_seeds)
+    priority = [n for pair in zip_longest(float_priority[:15], pattern_priority) for n in pair if n is not None]
+    priority.extend(float_priority[15:])
+    intervals = dict.fromkeys(wear_wanted | pat_names, every / 3600)
     due = priority + harvest.history_due(data, intervals, t_now, early=True)
     print(f"История CSFloat: в начале очереди редкие лоты — {len(pattern_priority)}, "
           f"лоты с потенциальной прибылью и малой выборкой — {len(float_priority)}")
     deadline = t0 + float(CFG.get("day_time_budget_s", 600))
     pairs, before = [], {}
     if len(trial) < TRIAL_ROUNDS:
-        # Заканчиваем прежний эксперимент на прежних правилах отбора обеих очередей.
-        trial_priority = history_priority({**deal, "float_confirm_min_usd": 2}, lots, wanted - set(pattern_priority),
+        # У контрольных наименований тоже должна быть категория износа.
+        trial_priority = history_priority({**deal, "float_confirm_min_usd": 2}, lots, wear_wanted - pattern_first,
                                           sp, data["sales"], data["fetched"], t_now, every)
-        trial_due = sorted((n for n in intervals if t_now - data["fetched"].get(n, 0) >= every),
+        trial_due = sorted((n for n in intervals if has_wear(n) and t_now - data["fetched"].get(n, 0) >= every),
                            key=lambda n: (data["fetched"].get(n, 0), n not in pat_names,
                                           -((sp.get(n) or {}).get("v30") or 0), n))
         pairs, before = prepare_history_trial(trial, pattern_priority, trial_priority, trial_due, lots, data, t_now)
@@ -193,6 +200,7 @@ def main():
                "history_requests": len(attempted), "new_sales": got, "history_remaining": left,
                "float_priority": len(float_priority),
                "float_priority_done": sum(data["fetched"].get(n, 0) >= t_now for n in float_priority),
+               "nonwear_excluded": len(wanted - wear_wanted - pat_names),
                "history_trial_rounds": len(trial), "history_trial_pairs": sum(len(r["pairs"]) for r in trial)},
               open("day_status.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print(f"Готово за {time.time() - t0:.0f} с")

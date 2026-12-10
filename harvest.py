@@ -19,6 +19,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from cf_trial import has_wear
 
 try:
     import brotli
@@ -225,12 +226,12 @@ def build_items():
     ok = {b for b, p in cheap.items() if p <= CFG["patterns_max_usd"]}
     pat = sorted(n for n in price if pattern_base(n) in ok and not n.startswith("Souvenir ") and n.endswith(")"))
     f = CFG["liquid"]
-    liq = sorted(n for n, (v30, m7) in vol.items() if v30 >= f["min_volume_30d"] and m7
+    liq = sorted(n for n, (v30, m7) in vol.items() if has_wear(n) and v30 >= f["min_volume_30d"] and m7
                  and f["min_price"] <= m7 <= f["max_price"] and n not in pat)
     # Ликвидные предложения без истории включаем для первичного сбора CSFloat.
     known = set(pat) | set(liq)
-    liq.extend(sorted(n for n,r in market.items() if n not in known and r.get("mcsgo") and
-                      f["min_price"] <= r["mcsgo"] <= f["max_price"] and r["mcsgo_vol"] >= f["min_volume_30d"] and n.endswith(")")))
+    liq.extend(sorted(n for n,r in market.items() if has_wear(n) and n not in known and r.get("mcsgo") and
+                      f["min_price"] <= r["mcsgo"] <= f["max_price"] and r["mcsgo_vol"] >= f["min_volume_30d"]))
     print(f"Список: скинов с паттернами {len(ok)} ({len(pat)} названий), ходовых предметов {len(liq)}")
     targets = pattern_targets(ok, CFG["hunt_max_tier"]) if CFG.get("hunt") else {}
     print(f"Охота: редких номеров (тиры до {CFG['hunt_max_tier']}) — {sum(map(len, targets.values()))} по {len(targets)} скинам")
@@ -378,7 +379,7 @@ def main():
     if not items:
         sys.exit("Нет списка предметов")
     t_now = int(time.time())
-    intervals = dict.fromkeys(items["liquid"], CFG["liquid_every_hours"])
+    intervals = dict.fromkeys((n for n in items["liquid"] if has_wear(n)), CFG["liquid_every_hours"])
     intervals.update(dict.fromkeys(items["patterns"], CFG["patterns_every_hours"]))
     due = history_due(data, intervals, t_now, early=True)
     in_window = None if "--force" in sys.argv else lambda: allowed(datetime.now(MSK))[0]

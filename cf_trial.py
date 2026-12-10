@@ -5,6 +5,11 @@ from statistics import median_low
 
 
 ARMS = ("best_deal", "float_target")
+WEAR_SUFFIXES = ("(Factory New)", "(Minimal Wear)", "(Field-Tested)", "(Well-Worn)", "(Battle-Scarred)")
+
+
+def has_wear(name):
+    return name.endswith(WEAR_SUFFIXES)
 
 
 def csfloat_net_factor(cfg):
@@ -12,7 +17,8 @@ def csfloat_net_factor(cfg):
         1 - cfg.get("withdraw_fees", {}).get("csfloat", 0.025))
 
 
-def history_priority(cfg, lots, wanted, market, history, fetched, now, every, limit=15, *, near_first=False):
+def history_priority(cfg, lots, wanted, market, history, fetched, now, every, limit=15, *,
+                     near_first=False, rare_seeds=None):
     """Названия с недорогими активными лотами и нехваткой свежих аналогов."""
     net = csfloat_net_factor(cfg)
     min_usd = cfg.get("float_confirm_min_usd", 3)
@@ -24,11 +30,15 @@ def history_priority(cfg, lots, wanted, market, history, fetched, now, every, li
     for name in sorted(lots.keys() & wanted):
         if "Doppler" in name or now - fetched.get(name, 0) < every:
             continue
+        rare = (rare_seeds or {}).get(name, ())
         typical = market.get(name, {}).get("m7") or market.get(name, {}).get("m30")
         sales = [(ts, price, fl, seed) for ts, price, fl, seed, *extra in history.get(name, ())
-                 if older <= ts <= now and fl is not None and (not extra or (extra[0] or 0) <= 0.3 * price)]
-        for price, fl, *_ in lots[name]:
+                 if older <= ts <= now and fl is not None and seed not in rare
+                 and (not extra or (extra[0] or 0) <= 0.3 * price)]
+        for price, fl, *details in lots[name]:
             if fl is None or not cfg["filters"]["min_price"] <= price <= cfg["filters"]["max_price"]:
+                continue
+            if details and details[0] in rare:
                 continue
             radius = min(0.003, fl / 4, (1 - fl) / 4) if name.endswith("(Factory New)") else 0.01
             close = {(other, seed): cost for ts, cost, other, seed in sales

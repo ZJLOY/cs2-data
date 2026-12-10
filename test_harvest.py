@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 import harvest
-from cf_trial import history_priority
+from cf_trial import has_wear, history_priority
 
 
 class HarvestTest(unittest.TestCase):
@@ -43,6 +43,19 @@ class HarvestTest(unittest.TestCase):
         cfg = {"filters": {"min_price": 1, "max_price": 100}, "float_confirm_min_sales": 5}
         self.assertEqual(["A (Minimal Wear)", "B (Minimal Wear)"],
                          history_priority(cfg, offers, names, {}, history, {}, now, 3600, near_first=True))
+
+    def test_float_candidates_exclude_nonwear_and_leave_rare_seeds_to_pattern_queue(self):
+        now = 1_800_000_000
+        ordinary, rare, case = "A (Field-Tested)", "B (Field-Tested)", "Clutch Case"
+        offers = {name: [[10, 0.18, seed]] for name, seed in ((ordinary, 5), (rare, 7), (case, 5))}
+        market = {name: {"m7": 20} for name in offers}
+        cfg = {"filters": {"min_price": 1, "max_price": 100}}
+        allowed = {name for name in offers if has_wear(name)}
+        self.assertFalse(has_wear("Music Kit | Something (StatTrak™)"))
+        self.assertTrue(has_wear("★ StatTrak™ Karambit | Doppler (Factory New)"))
+        result = history_priority(cfg, offers, allowed, market, {}, {}, now, 3600, limit=None,
+                                  near_first=True, rare_seeds={rare: {7}})
+        self.assertEqual([ordinary], result)
 
     def test_distinct_sales_and_retry(self):
         data = {"sales": {"x": [[10, 5, 0.15, 1, 0]]}, "fetched": {}}

@@ -33,5 +33,5 @@ def record_history_trial(trial, pairs, before, lots, data, attempted, now):
     completed = [[snapshot(priority), snapshot(control)] for priority, control in pairs
                  if priority in attempted and control in attempted]
     if completed:
-        trial.append({"ts": now, "pairs": completed})
+        trial.append({"ts": now, "control_filter": "wear", "pairs": completed})
         print(f"Тест очереди истории: {len(completed)} пар запросов, {len(trial)} из {TRIAL_ROUNDS} проходов")
