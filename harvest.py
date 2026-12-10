@@ -30,6 +30,7 @@ CFG = json.load(open("config.json", encoding="utf-8"))
 KEY = os.environ.get("CSFLOAT_API_KEY", "")
 MSK = timezone(timedelta(hours=3))
 UA = "Mozilla/5.0 (cs2-data harvester)"
+HISTORY_PAGE_SIZE = 40
 
 
 class RateLimited(Exception):
@@ -276,9 +277,14 @@ def history_due(data, intervals, now, *, early=False):
     """Return due titles, optionally followed by titles within 25% of their next refresh."""
     fetched = data.get("fetched", {})
     windows = data.get("history_windows", {})
+    sales = data.get("sales", {})
     queue = []
     for name, hours in intervals.items():
-        span = windows.get(name, 0)
+        span = windows.get(name)
+        if span is None:
+            # Пока нового ответа нет, оценим частоту по последним продажам из архива.
+            rows = sales.get(name, ())
+            span = max(1, rows[-1][0] - rows[-HISTORY_PAGE_SIZE][0]) if len(rows) >= HISTORY_PAGE_SIZE else 0
         interval = max(3600, min(72 * 3600, span * 0.65)) if span else hours * 3600
         due_at = fetched.get(name, 0) + interval if name in fetched else 0
         if due_at <= now or (early and due_at <= now + interval / 4):
@@ -324,11 +330,12 @@ def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_re
                 seen.add(identity)
         data["sales"][n] = sorted(previous + new, key=lambda r: r[0])
         fetched[n] = t_now
-        if len(rows) >= 40:
+        if len(rows) >= 2:
             timestamps = [row[0] for row in rows]
-            windows[n] = max(1, max(timestamps) - min(timestamps))
+            span = max(timestamps) - min(timestamps)
+            windows[n] = max(1, span * max(1, (HISTORY_PAGE_SIZE - 1) / (len(rows) - 1)))
         else:
-            windows.pop(n, None)
+            windows[n] = 0
         retry_after.pop(n, None)
         done, got = done + 1, got + len(new)
         time.sleep(CFG["pause_s"])

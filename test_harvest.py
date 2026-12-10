@@ -15,6 +15,11 @@ class HarvestTest(unittest.TestCase):
         self.assertEqual(["new", "fast"], harvest.history_due(data, intervals, now, early=True))
         data["fetched"]["legacy"] = now - 35 * 3600
         self.assertEqual(["new", "fast", "legacy"], harvest.history_due(data, intervals, now, early=True))
+        data["fetched"]["legacy"] = now - 12 * 3600
+        data["sales"] = {"legacy": [[now - (40 - i) * 1200, 10, 0.1, 1, 0] for i in range(40)]}
+        self.assertIn("legacy", harvest.history_due(data, intervals, now))
+        data["history_windows"]["legacy"] = 0
+        self.assertNotIn("legacy", harvest.history_due(data, intervals, now))
 
     def test_uses_remaining_quota_only_until_reserve_or_unknown_quota(self):
         names = ["one", "two", "three", "four"]
