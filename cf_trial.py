@@ -20,6 +20,14 @@ def csfloat_net_factor(cfg):
 def history_priority(cfg, lots, wanted, market, history, fetched, now, every, limit=15, *,
                      near_first=False, rare_seeds=None):
     """Названия с недорогими активными лотами и нехваткой свежих аналогов."""
+    ranked = history_lot_scores(cfg, lots, wanted, market, history, fetched, now, every,
+                                near_first=near_first, rare_seeds=rare_seeds)
+    return sorted(ranked, key=lambda name: ranked[name][0][0], reverse=True)[:limit]
+
+
+def history_lot_scores(cfg, lots, wanted, market, history, fetched, now, every, *,
+                       near_first=False, rare_seeds=None):
+    """По каждому наименованию возвращает подходящие лоты и их приоритет."""
     net = csfloat_net_factor(cfg)
     min_usd = cfg.get("float_confirm_min_usd", 3)
     min_roi = cfg.get("float_confirm_min_roi", 0.10)
@@ -35,7 +43,8 @@ def history_priority(cfg, lots, wanted, market, history, fetched, now, every, li
         sales = [(ts, price, fl, seed) for ts, price, fl, seed, *extra in history.get(name, ())
                  if older <= ts <= now and fl is not None and seed not in rare
                  and (not extra or (extra[0] or 0) <= 0.3 * price)]
-        for price, fl, *details in lots[name]:
+        for row in lots[name]:
+            price, fl, *details = row
             if fl is None or not cfg["filters"]["min_price"] <= price <= cfg["filters"]["max_price"]:
                 continue
             if details and details[0] in rare:
@@ -53,9 +62,10 @@ def history_priority(cfg, lots, wanted, market, history, fetched, now, every, li
             if profit > min_usd and profit >= min_roi * price:
                 depth = len(close) if near_first else bool(close)
                 score = (depth, profit, market.get(name, {}).get("v30") or 0, -fetched.get(name, 0))
-                if name not in ranked or score > ranked[name]:
-                    ranked[name] = score
-    return sorted(ranked, key=ranked.get, reverse=True)[:limit]
+                ranked.setdefault(name, []).append((score, row))
+    for matches in ranked.values():
+        matches.sort(key=lambda match: match[0], reverse=True)
+    return ranked
 
 
 def target_jobs(cfg, wanted, patterns, history, asks, now, count, offset):

@@ -14,16 +14,19 @@ import gzip
 import json
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from itertools import zip_longest
 
 import cfround
-from cf_trial import has_wear, history_priority
+from cf_trial import has_wear, history_lot_scores, history_priority
 import forky
 import harvest
 import sources
 from harvest import CFG, KEY, MSK
-from history_trial import TRIAL_ROUNDS, prepare_history_trial, record_history_trial
+from history_trial import TRIAL_ROUNDS, prepare_history_trial, recent_sales, record_history_trial
+
+EXTERNAL_HISTORY_LIMIT = 10
 
 
 def load(path, default):
@@ -64,6 +67,30 @@ def priority_sales(lis_lots, cf_lots, pat_db, fetched, now, every, budget, limit
     return sorted(lowest, key=lambda name: (fetched.get(name, 0), lowest[name], name))[:limit]
 
 
+def external_history(deal, books, market, data, seeds, pattern_first, now, every):
+    """Select one CSFloat request per title using comparable offers from both marketplaces."""
+    offers = {}
+    for source, catalog in books.items():
+        for name, rows in catalog.items():
+            if has_wear(name) and name not in pattern_first:
+                offers.setdefault(name, []).extend((*row[:5], source) for row in rows if row[4] is not None)
+    rare = {name: seeds[pattern_base(name)] for name in offers if pattern_base(name) in seeds}
+    rules = {**deal, "float_confirm_min_usd": deal.get("external_float_confirm_min_usd",
+                                                      deal.get("float_confirm_min_usd", 3))}
+    ranked = history_lot_scores(rules, offers, offers.keys(), market, data["sales"], data["fetched"],
+                               now, every, near_first=True, rare_seeds=rare)
+    names = sorted(ranked, key=lambda name: ranked[name][0][0], reverse=True)
+    return {name: {"offers": [[price, fl, seed, str(lot_id), source]
+                              for _, (price, fl, seed, _, lot_id, source) in ranked[name]],
+                   "before": recent_sales(data, name, now)} for name in names[:EXTERNAL_HISTORY_LIMIT]}
+
+
+def insert_external_history(due, external, patterns):
+    """Fill ordinary history slots first without moving the rare-pattern slots."""
+    ordinary = iter(dict.fromkeys([*external, *(name for name in due if name not in patterns)]))
+    return [name if name in patterns else next(ordinary) for name in due] + list(ordinary)
+
+
 def main():
     now = datetime.now(MSK)
     night, _ = harvest.allowed(now)
@@ -89,15 +116,31 @@ def main():
         print("  Market.CSGO: не удалось:", str(e)[:100])
     data = harvest.load_sales()
     sp = sources.market_snapshot(mk.get("marketcsgo", {}), data.get("sales", {}))
-    lis_lots = {}
-    if "Lis-Skins" in (deal.get("deal_markets") or ["Lis-Skins"]):
-        bases = set(pat.get("db") or {}) | set(forky.CATALOG)
-        catalog = sp.keys() | data["sales"].keys() | (mk.get("csfloat") or {}).keys()
-        lis_names = {name for name in catalog if pattern_base(name) in bases and not name.startswith("Souvenir ")}
+    lis_lots, mc_lots = {}, {}
+    markets = deal.get("deal_markets") or ["Lis-Skins"]
+    bases = set(pat.get("db") or {}) | set(forky.CATALOG)
+    catalog = sp.keys() | data["sales"].keys() | (mk.get("csfloat") or {}).keys()
+    lis_names = {name for name in catalog if pattern_base(name) in bases and not name.startswith("Souvenir ")}
+    external_names = {name for name, row in sp.items() if has_wear(name) and (row.get("m7") or row.get("m30"))}
+    with ThreadPoolExecutor(max_workers=2) as exports:
+        lis_job = (exports.submit(sources.lisskins, lis_names | external_names, lambda _: False)
+                   if "Lis-Skins" in markets else None)
+        mc_job = (exports.submit(sources.mcsgo_lots, external_names, lambda _: False,
+                                 min_transfer=int(deal.get("mcsgo_min_transfer", 70)))
+                  if "Market.CSGO" in markets and deal.get("mcsgo_lots", True) else None)
         try:
-            mk["lisskins"], lis_lots, _, _, _ = sources.lisskins(lis_names, lambda n: False)
+            if lis_job:
+                result = lis_job.result()
+                mk["lisskins"], lis_lots = result[:2]
+                del result
         except Exception as e:
             print("  Lis-Skins: не удалось:", str(e)[:100])
+        try:
+            if mc_job:
+                mc_lots = mc_job.result()[0]
+        except Exception as e:
+            print("  Market.CSGO: не удалось прочитать лоты:", str(e)[:100])
+    del lis_job, mc_job
     try:
         rate = sources.cbr_usd()[0]
     except Exception:
@@ -150,12 +193,16 @@ def main():
     data.setdefault("fetched", {})
     t_now, every = int(time.time()), float(CFG.get("day_sales_hours", 6)) * 3600
     budget = (deal.get("patterns_max_price_rub") or 10 ** 9) / rate
-    pattern_priority = priority_sales(lis_lots, lots, pat_db, data["fetched"], t_now, every, budget)
+    pattern_priority = priority_sales({name: lis_lots[name] for name in lis_names & lis_lots.keys()},
+                                      lots, pat_db, data["fetched"], t_now, every, budget)
     pattern_first = set(pattern_priority)
     trial = state.setdefault("history_trial", [])
     wear_wanted = {name for name in wanted if has_wear(name)}
     active_skins = {name for name in lots if has_wear(name)}
     seeds = {base: {int(seed) for group in groups for seed in group["seeds"]} for base, groups in pat_db.items()}
+    external = external_history(deal, {"Lis-Skins": lis_lots, "Market.CSGO": mc_lots}, sp, data, seeds,
+                               pattern_first, t_now, min(every, 3600))
+    del lis_lots, mc_lots
     rare_seeds = {name: seeds[pattern_base(name)] for name in active_skins if pattern_base(name) in seeds}
     float_priority = history_priority(deal, lots, active_skins - pattern_first, sp, data["sales"],
                                      data["fetched"], t_now, min(every, 3600), limit=None,
@@ -181,10 +228,20 @@ def main():
                  for name in pair if name is not None]
         due = front + due
     due = list(dict.fromkeys(due))
+    due = insert_external_history(due, external, pattern_first)
+    print(f"Общая очередь Lis-Skins и Market.CSGO: {len(external)} наименований")
     attempted = set()
     done, got, left = harvest.collect_sales(data, due, deadline, int(CFG.get("day_sales_max", 200)),
                                             attempted=attempted, use_remaining=True)
     record_history_trial(trial, pairs, before, lots, data, attempted, t_now)
+    for name, sample in external.items():
+        sample["attempted"] = name in attempted
+        sample["updated"] = data["fetched"].get(name, 0) >= t_now
+        sample["after"] = recent_sales(data, name, t_now) if sample["updated"] else sample["before"]
+    external_requests = sum(sample["attempted"] for sample in external.values())
+    external_updated = sum(sample["updated"] for sample in external.values())
+    state["external_history_latest"] = {"ts": t_now, "names": external}
+    print(f"Общая очередь: запросов {external_requests}, обновлено наименований {external_updated}")
     save("day_state.json", state)
     data["updated"] = t_now
     save("sales.json.gz", data)
@@ -201,6 +258,8 @@ def main():
                "float_priority": len(float_priority),
                "float_priority_done": sum(data["fetched"].get(n, 0) >= t_now for n in float_priority),
                "nonwear_excluded": len(wanted - wear_wanted - pat_names),
+               "external_priority": len(external), "external_requests": external_requests,
+               "external_updated": external_updated,
                "history_trial_rounds": len(trial), "history_trial_pairs": sum(len(r["pairs"]) for r in trial)},
               open("day_status.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print(f"Готово за {time.time() - t0:.0f} с")

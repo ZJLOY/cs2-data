@@ -3,10 +3,30 @@ import unittest
 from unittest.mock import patch
 
 import harvest
+from day import external_history, insert_external_history
 from cf_trial import has_wear, history_priority
 
 
 class HarvestTest(unittest.TestCase):
+    def test_external_history_combines_platforms_with_a_ten_title_cap(self):
+        now = 1_800_000_000
+        names = [f"Skin {i:02} (Field-Tested)" for i in range(13)]
+        cfg = {"filters": {"min_price": 1, "max_price": 100}, "float_confirm_min_usd": 3,
+               "external_float_confirm_min_usd": 2}
+        lis = {name: [[10, 0.18, 5, [], n, ""]] for n, name in enumerate(names, 1)}
+        market = {names[1]: [[10, 0.18, 5, [], "a", ""]]}
+        data = {"sales": {}, "fetched": {}}
+        stats = {name: {"m7": 13.15} for name in names}
+        external = external_history(cfg, {"Lis-Skins": lis, "Market.CSGO": market}, stats,
+                                    data, {}, {names[0]}, now, 3600)
+        self.assertEqual(names[1:11], list(external))
+        self.assertEqual(["Lis-Skins", "Market.CSGO"], [row[4] for row in external[names[1]]["offers"]])
+        due = [names[0], "ordinary1", "rare2", names[1], "ordinary2"]
+        updated = insert_external_history(due, external, {names[0], "rare2"})
+        self.assertEqual([names[0], names[1], "rare2", names[2]], updated[:4])
+        self.assertEqual(len(updated), len(set(updated)))
+        self.assertTrue(set(due).issubset(updated))
+
     def test_history_queue_uses_page_span_and_preserves_old_archives(self):
         now = 1_800_000_000
         data = {"fetched": {n: now - 12 * 3600 for n in ("fast", "slow", "legacy")},
