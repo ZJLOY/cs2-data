@@ -118,6 +118,10 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
         log("Целевой поиск / Best Deal: " + ", ".join(
             f"{arm}: {value['requests']} запросов, {len(value['lots'])} лотов" for arm, value in trial.items()))
     done = info.get("done") or set()
+    # Именные запросы идут после охоты. Достигнутый последний этап
+    # и выполненные запросы по паттернам разрешают дневное расширение.
+    info["pattern_phase_complete"] = (bool(core or pn) and all(n in done for n in core + pn)
+                                      and not info.get("pattern_hunt_failed", False))
     for n, di in (info.get("idx") or {}).items():
         cf_idx[pattern_base(n)] = list(di)
     if hunt_bases and info["requests"] > len(first) * 2:

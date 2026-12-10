@@ -3,11 +3,42 @@ import unittest
 from unittest.mock import patch
 
 import harvest
-from day import external_history, insert_external_history
+from day import bonus_listing_budget, external_history, expand_listings, insert_external_history
+import sources
 from cf_trial import has_wear, history_priority
 
 
 class HarvestTest(unittest.TestCase):
+    def test_listing_bonus_waits_for_history_and_patterns_and_preserves_reserves(self):
+        deadline = time.time() + 30
+        base = {"requests": 86, "left": 52, "pattern_phase_complete": True}
+        self.assertEqual(18, bonus_listing_budget(base, 58, 0, 86, 40, deadline)[0])
+        self.assertEqual(42, bonus_listing_budget(base, 100, 0, 86, 40, deadline)[0])
+        for info, left, pending, cutoff in [
+            (base, 40, 0, deadline), (base, 80, 1, deadline), (base, None, 0, deadline),
+            ({**base, "pattern_phase_complete": False}, 80, 0, deadline),
+            ({**base, "left": None}, 80, 0, deadline), ({**base, "requests": 85}, 80, 0, deadline),
+            (base, 80, 0, time.time() - 1),
+        ]:
+            with self.subTest(info=info, left=left, pending=pending, cutoff=cutoff):
+                self.assertEqual(0, bonus_listing_budget(info, left, pending, 86, 40, cutoff)[0])
+
+    def test_listing_bonus_stops_if_quota_header_disappears_and_leaves_existing_books(self):
+        done = {"Already (Field-Tested)"}
+        patterns = {"Rare (Field-Tested)"}
+        fresh = "New (Field-Tested)"
+        wanted = done | patterns | {fresh, "Another (Field-Tested)", "Clutch Case"}
+        lots = {"Already (Field-Tested)": [[1, 0.2, 1, [], "1", ""]]}
+        info = {"done": done.copy(), "idx": {}, "tags": {}, "details": {}, "pred": {}, "left": 70, "reset": "55"}
+        with patch.object(sources, "http_get", return_value=(b'{"data":[]}', {})) as get, patch.object(sources.time, "sleep"):
+            result = expand_listings("fake", lots, info, wanted, patterns, {fresh: 20}, {}, 2, time.time() + 30)
+        self.assertEqual((1, 1), result)
+        self.assertEqual(1, get.call_count)
+        self.assertIn("New+%28Field-Tested%29", get.call_args.args[0])
+        self.assertEqual(1, get.call_args.kwargs["retries"])
+        self.assertEqual(done | {fresh}, info["done"])
+        self.assertEqual(["Already (Field-Tested)"], list(lots))
+
     def test_external_history_combines_platforms_with_a_ten_title_cap(self):
         now = 1_800_000_000
         names = [f"Skin {i:02} (Field-Tested)" for i in range(13)]

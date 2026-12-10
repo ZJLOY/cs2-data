@@ -27,6 +27,7 @@ from harvest import CFG, KEY, MSK
 from history_trial import TRIAL_ROUNDS, prepare_history_trial, recent_sales, record_history_trial
 
 EXTERNAL_HISTORY_LIMIT = 10
+LISTING_RESERVE = 10
 
 
 def load(path, default):
@@ -89,6 +90,43 @@ def insert_external_history(due, external, patterns):
     """Fill ordinary history slots first without moving the rare-pattern slots."""
     ordinary = iter(dict.fromkeys([*external, *(name for name in due if name not in patterns)]))
     return [name if name in patterns else next(ordinary) for name in due] + list(ordinary)
+
+
+def bonus_listing_budget(info, history_left, history_pending, baseline, history_reserve, deadline):
+    if info["requests"] < baseline:
+        return 0, "основной проход не достиг лимита"
+    if not info.get("pattern_phase_complete"):
+        return 0, "проверка лотов с паттернами не завершена"
+    if history_pending:
+        return 0, f"в очереди истории остались {history_pending} наименований"
+    if history_left is None or info["left"] is None:
+        return 0, "остаток квоты неизвестен"
+    if time.time() >= deadline:
+        return 0, "исчерпано время прохода"
+    amount = min(history_left - history_reserve, info["left"] - LISTING_RESERVE)
+    if amount <= 0:
+        return 0, "остаток достиг резерва"
+    return amount, "есть остаток сверх обоих резервов"
+
+
+def expand_listings(key, lots, info, wanted, patterns, v30, state, budget, deadline):
+    """Spend the surplus on distinct ordinary names, with both reserves still in effect."""
+    eligible = sorted((n for n in wanted - patterns - lots.keys() - info["done"] if has_wear(n)),
+                      key=lambda name: (-(v30.get(name) or 0), name))
+    names, start = cfround._turn(eligible, budget, state, "cf_bonus_rot")
+    if not names:
+        return 0, 0
+    bonus, result = sources.csfloat_lots([(name, "lowest_price") for name in names], key,
+                                         reserve=LISTING_RESERVE, max_requests=budget,
+                                         deadline=deadline, require_quota=True)
+    state["cf_bonus_rot"] = (start + result["attempted"]) % len(eligible)
+    lots.update(bonus)
+    info["done"].update(result["done"])
+    for field in ("idx", "pred", "tags", "details"):
+        info[field].update(result[field])
+    if result["attempted"]:
+        info["left"], info["reset"] = result["left"], result["reset"] or info["reset"]
+    return result["attempted"], result["requests"]
 
 
 def main():
@@ -170,7 +208,7 @@ def main():
             print("Паттерны: не удалось:", str(e)[:150])
     pat_db = pat.get("db") or {}
 
-    # лоты CSFloat — тот же поиск, что в анализаторе; запросов не больше day_cf_requests (лимит ~200 в час на ключ)
+    # Основной поиск лотов. Расширение возможно только после сбора истории.
     pat_db = forky.merge(pat_db, data["sales"])
     for b, di in (data.get("idx") or {}).items():  # номера скинов, которые узнал ночной сборщик, — для охоты
         state.setdefault("cf_idx", {}).setdefault(b, di)
@@ -178,17 +216,14 @@ def main():
     wanted = cfround.wanted_names(deal, sp)
     guide_names = {name for name in sp.keys() | data["sales"].keys() if forky.variant(name)}
     pat_names = {n for n in sp if pattern_base(n) in pat_db} | guide_names
+    v30 = {n: r.get("v30") or 0 for n, r in sp.items()}
+    base_limit = int(CFG["day_cf_requests"])
     t = time.time()
-    lots, info = cfround.run(deal, KEY, wanted, pat_names, pat_db, cbase, {n: r.get("v30") or 0 for n, r in sp.items()},
-                             rate, state, max_requests=int(CFG.get("day_cf_requests", 95)), reserve=10,
+    lots, info = cfround.run(deal, KEY, wanted, pat_names, pat_db, cbase, v30,
+                             rate, state, max_requests=base_limit, reserve=LISTING_RESERVE,
                              history=data["sales"], asks=mk.get("csfloat"))
+    lots_ts = int(time.time())
     print(f"  за {time.time() - t:.0f} с")
-    if info["requests"]:
-        save("cf_lots.json", {"ts": int(time.time()), "lots": lots,
-                              "info": {"requests": info["requests"], "left": info["left"], "reset": info["reset"],
-                                       "done": sorted(info["done"]), "idx": info["idx"], "pred": info["pred"],
-                                       "tags": info["tags"], "details": info.get("details", {}),
-                                       "trial": info.get("trial", {})}})
     # История CSFloat: активные лоты с потенциальной прибылью, редкие паттерны, затем обычная ротация.
     data.setdefault("fetched", {})
     t_now, every = int(time.time()), float(CFG.get("day_sales_hours", 6)) * 3600
@@ -229,6 +264,7 @@ def main():
         due = front + due
     due = list(dict.fromkeys(due))
     due = insert_external_history(due, external, pattern_first)
+    ready = {name for name in due if data.get("retry_after", {}).get(name, 0) <= t_now}
     print(f"Общая очередь Lis-Skins и Market.CSGO: {len(external)} наименований")
     attempted = set()
     done, got, left = harvest.collect_sales(data, due, deadline, int(CFG.get("day_sales_max", 200)),
@@ -242,6 +278,27 @@ def main():
     external_updated = sum(sample["updated"] for sample in external.values())
     state["external_history_latest"] = {"ts": t_now, "names": external}
     print(f"Общая очередь: запросов {external_requests}, обновлено наименований {external_updated}")
+    pending = sum(data["fetched"].get(name, 0) < t_now for name in ready)
+    bonus_budget, bonus_reason = bonus_listing_budget(info, left, pending, base_limit, CFG["reserve"], deadline)
+    base_listing_left = info["left"]
+    bonus_attempted = bonus_succeeded = 0
+    if bonus_budget:
+        try:
+            bonus_attempted, bonus_succeeded = expand_listings(KEY, lots, info, wanted, pat_names, v30, state,
+                                                               bonus_budget, deadline)
+        except Exception as e:
+            bonus_reason = f"дополнительный этап прерван: {str(e)[:100]}"
+    print(f"Дополнительные лоты CSFloat: бюджет {bonus_budget}, попыток {bonus_attempted}, "
+          f"успешных запросов {bonus_succeeded}; {bonus_reason}")
+    total_listings = info["requests"] + bonus_attempted
+    if info["requests"]:
+        save("cf_lots.json", {"ts": lots_ts, "lots": lots,
+                              "info": {"requests": total_listings, "left": info["left"], "reset": info["reset"],
+                                       "base_requests": info["requests"], "base_left": base_listing_left,
+                                       "bonus_requests": bonus_attempted,
+                                       "done": sorted(info["done"]), "idx": info["idx"], "pred": info["pred"],
+                                       "tags": info["tags"], "details": info.get("details", {}),
+                                       "trial": info.get("trial", {})}})
     save("day_state.json", state)
     data["updated"] = t_now
     save("sales.json.gz", data)
@@ -253,7 +310,12 @@ def main():
     print(f"Продажи CSFloat: обновлено предметов {done}, новых продаж {got}; в очереди {max(0, len(due) - done)}; "
           f"осталось запросов {left}")
     json.dump({"updated": now.strftime("%Y-%m-%d %H:%M МСК"), "lots": sum(map(len, lots.values())),
-               "cf_requests": info["requests"], "sales_items": done, "queue": max(0, len(due) - done),
+               "cf_requests": total_listings, "cf_base_requests": info["requests"],
+               "cf_base_remaining": base_listing_left, "cf_listing_remaining": info["left"],
+               "cf_bonus_budget": bonus_budget, "cf_bonus_requests": bonus_attempted,
+               "cf_bonus_succeeded": bonus_succeeded, "cf_bonus_reason": bonus_reason,
+               "pattern_phase_complete": info["pattern_phase_complete"], "history_pending": pending,
+               "sales_items": done, "queue": max(0, len(due) - done),
                "history_requests": len(attempted), "new_sales": got, "history_remaining": left,
                "float_priority": len(float_priority),
                "float_priority_done": sum(data["fetched"].get(n, 0) >= t_now for n in float_priority),

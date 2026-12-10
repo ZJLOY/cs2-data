@@ -889,7 +889,7 @@ def _cf_sticker(name):
     return name if name.startswith(("Sticker |", "Patch |")) else "Sticker | " + name
 
 
-def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None):
+def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, deadline=None, require_quota=False):
     """
     Лоты CSFloat (нужен ключ), только «купить сейчас». jobs — [(название, sort_by)], где sort_by —
     lowest_price (самые дешёвые) или lowest_float (самые низкие float); по 50 лотов на запрос.
@@ -901,6 +901,7 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None):
     # (sort_by, min_price/max_price в центах, def_index+paint_index+paint_seed «286,41» и т.п.) с "pages" — сколько страниц
     out, seen = {}, set()
     info = {"requests": 0, "left": None, "reset": None, "done": set(), "idx": {}, "pred": {}, "tags": {}, "details": {}}
+    info["attempted"] = 0
     trial = {arm: {"requests": 0, "lots": set()} for arm in ("best_deal", "float_target")}
     stop = False
     queue = list(jobs)
@@ -923,21 +924,35 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None):
                 log(f"  CSFloat: лимит запросов почти исчерпан (осталось {info['left']}) — остальное в следующий раз")
                 stop = True
                 break
+            remaining_time = deadline - time.time() if deadline is not None else 40
+            if remaining_time <= 0:
+                stop = True
+                break
             q = urllib.parse.urlencode({**params, "limit": 50, "type": "buy_now", **({"cursor": cursor} if cursor else {})})
+            info["attempted"] += 1
             try:
                 raw, h = http_get(f"https://csfloat.com/api/v1/listings?{q}", headers={"Authorization": api_key},
-                                  retries=2, timeout=40)
+                                  retries=1 if require_quota else 2, timeout=min(40, remaining_time))
             except RateLimited:
                 log("  CSFloat ограничил запросы — остальное в следующий раз")
+                if require_quota:
+                    info["left"] = None
                 stop = True
                 break
             except Exception as e:
+                if require_quota:
+                    log(f"  CSFloat, дополнительный запрос: {str(e)[:80]}")
+                    info["left"] = None
+                    stop = True
+                    break
                 seeds = str(params.get("paint_seed") or "").split(",")
                 if getattr(e, "code", None) == 400 and len(seeds) > 1:  # слишком много номеров сразу — делим пополам
                     info["requests"] += 1
                     half = len(seeds) // 2
                     queue[:0] = [{**job, "paint_seed": ",".join(seeds[:half])}, {**job, "paint_seed": ",".join(seeds[half:])}]
                 else:
+                    if tag == "hunt":
+                        info["pattern_hunt_failed"] = True
                     log(f"  CSFloat: {name or params.get('sort_by')}: {str(e)[:80]}")
                 break
             info["requests"] += 1
@@ -948,8 +963,17 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None):
             try:
                 info["left"], info["reset"] = int(h.get("x-ratelimit-remaining")), h.get("x-ratelimit-reset")
             except (TypeError, ValueError):
-                pass
-            d = json.loads(raw)
+                if require_quota:
+                    info["left"] = None
+                    stop = True
+            try:
+                d = json.loads(raw)
+            except ValueError:
+                if not require_quota:
+                    raise
+                log("  CSFloat: не удалось прочитать ответ дополнительного запроса")
+                stop = True
+                break
             for x in (d.get("data") if isinstance(d, dict) else d) or []:
                 it = x.get("item") or {}
                 lid, price = str(x.get("id")), (x.get("price") or 0) / 100
