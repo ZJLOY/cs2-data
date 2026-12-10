@@ -135,12 +135,14 @@ def pattern_targets(bases, max_tier):
     return out
 
 
-def hunt(items, idx, max_requests):
+def hunt(items, idx, max_requests, *, in_window=None):
     """Охота за номерами: лоты редких номеров на всём CSFloat — один запрос на скин по всем его номерам.
     [[название, цена $, float, номер, id лота, ссылка осмотра, когда выставлен, оценка CSFloat $]]"""
     lots, done, left = [], 0, None
     cap = int(CFG["patterns_max_usd"] * 100)
     for base, seeds in sorted((items.get("targets") or {}).items()):
+        if in_window is not None and not in_window():
+            break
         if not seeds or done >= max_requests or (left is not None and left <= CFG["reserve"]):
             continue
         if base not in idx:  # номера скина ещё не знаем — узнаём по одному лоту любого износа
@@ -162,6 +164,8 @@ def hunt(items, idx, max_requests):
         chunks = [seeds[i:i + CFG["hunt_chunk"]] for i in range(0, len(seeds), CFG["hunt_chunk"])]
         limited = False
         while chunks and done < max_requests and not (left is not None and left <= CFG["reserve"]):
+            if in_window is not None and not in_window():
+                break
             part = chunks.pop(0)
             q = urllib.parse.urlencode({"def_index": idx[base][0], "paint_index": idx[base][1], "type": "buy_now",
                                         "paint_seed": ",".join(map(str, part)), "sort_by": "lowest_price",
@@ -268,15 +272,32 @@ def load_sales():
     return data
 
 
-def collect_sales(data, names, deadline, max_requests, *, attempted=None):
+def history_due(data, intervals, now, *, early=False):
+    """Return due titles, optionally followed by titles within 25% of their next refresh."""
+    fetched = data.get("fetched", {})
+    windows = data.get("history_windows", {})
+    queue = []
+    for name, hours in intervals.items():
+        span = windows.get(name, 0)
+        interval = max(3600, min(72 * 3600, span * 0.65)) if span else hours * 3600
+        due_at = fetched.get(name, 0) + interval if name in fetched else 0
+        if due_at <= now or (early and due_at <= now + interval / 4):
+            queue.append((due_at, name))
+    return [name for _, name in sorted(queue)]
+
+
+def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_remaining=False, in_window=None):
     """Скачивает продажи CSFloat по названиям (по порядку), пока есть время и запросы; дописывает в data.
     Возвращает (обновлено предметов, новых продаж, осталось запросов)."""
     fetched, t_now = data.setdefault("fetched", {}), int(time.time())
     done, got, left = 0, 0, None
     retry_after = data.setdefault("retry_after", {})
+    windows = data.setdefault("history_windows", {})
     ready = (n for n in dict.fromkeys(names) if retry_after.get(n, 0) <= t_now)
     for attempt, n in enumerate(ready):
-        if time.time() > deadline or (left is not None and left <= CFG["reserve"]) or attempt >= max_requests:
+        if (time.time() >= deadline or (in_window is not None and not in_window())
+                or (left is not None and left <= CFG["reserve"])
+                or (attempt >= max_requests and (not use_remaining or left is None))):
             break
         if attempted is not None:
             attempted.add(n)
@@ -290,6 +311,7 @@ def collect_sales(data, names, deadline, max_requests, *, attempted=None):
         except Exception as e:
             print(f"  {n}: {str(e)[:80]}")
             retry_after[n] = t_now + 3600
+            left = None
             time.sleep(CFG["pause_s"])
             continue
         previous = data["sales"].get(n, [])
@@ -302,15 +324,35 @@ def collect_sales(data, names, deadline, max_requests, *, attempted=None):
                 seen.add(identity)
         data["sales"][n] = sorted(previous + new, key=lambda r: r[0])
         fetched[n] = t_now
+        if len(rows) >= 40:
+            timestamps = [row[0] for row in rows]
+            windows[n] = max(1, max(timestamps) - min(timestamps))
+        else:
+            windows.pop(n, None)
         retry_after.pop(n, None)
         done, got = done + 1, got + len(new)
         time.sleep(CFG["pause_s"])
     return done, got, left
 
 
+def previous_success():
+    try:
+        with open("previous-status.json", encoding="utf-8") as file:
+            status = json.load(file)
+        if "last_success_ts" in status:
+            return int(status["last_success_ts"])
+        return int(datetime.strptime(status["updated"], "%Y-%m-%d %H:%M МСК").replace(tzinfo=MSK).timestamp())
+    except (OSError, KeyError, TypeError, ValueError):
+        return 0
+
+
 def main():
     now = datetime.now(MSK)
     ok, why = allowed(now)
+    if "--check-backup" in sys.argv:
+        stale = now.timestamp() - previous_success() >= CFG["backup_after_minutes"] * 60
+        print("true" if ok and stale else "false")
+        return
     if not ok and "--force" not in sys.argv:
         print("Пропуск:", why)
         return
@@ -328,24 +370,22 @@ def main():
             print("Список не обновился:", str(e)[:150])
     if not items:
         sys.exit("Нет списка предметов")
-    fetched = data["fetched"]
     t_now = int(time.time())
-    # пора обновлять: паттерны — раз в patterns_every_hours, ходовые — раз в liquid_every_hours;
-    # первыми — паттерны, внутри — то, что дольше всех не обновлялось
-    due = [(0, fetched.get(n, 0), n) for n in items["patterns"]
-           if t_now - fetched.get(n, 0) >= CFG["patterns_every_hours"] * 3600]
-    due += [(1, fetched.get(n, 0), n) for n in items["liquid"]
-            if t_now - fetched.get(n, 0) >= CFG["liquid_every_hours"] * 3600]
-    due = [n for _, _, n in sorted(due)]
-    done, got, left = collect_sales(data, due, time.time() + CFG["time_budget_s"], CFG["max_requests"])
+    intervals = dict.fromkeys(items["liquid"], CFG["liquid_every_hours"])
+    intervals.update(dict.fromkeys(items["patterns"], CFG["patterns_every_hours"]))
+    due = history_due(data, intervals, t_now, early=True)
+    in_window = None if "--force" in sys.argv else lambda: allowed(datetime.now(MSK))[0]
+    attempted = set()
+    done, got, left = collect_sales(data, due, time.time() + CFG["time_budget_s"], CFG["max_requests"],
+                                    attempted=attempted, use_remaining=True, in_window=in_window)
     keep = t_now - CFG["keep_days"] * 86400
     for n in list(data["sales"]):
         data["sales"][n] = [r for r in data["sales"][n] if r[0] >= keep]
         if not data["sales"][n]:
             del data["sales"][n]
     data["updated"] = t_now
-    if CFG.get("hunt"):  # охота за номерами — лимит на лоты у CSFloat отдельный от истории продаж
-        lots = hunt(items, data.setdefault("idx", {}), CFG["hunt_max_requests"])
+    if CFG.get("hunt") and (in_window is None or in_window()):  # у охоты свой бюджет
+        lots = hunt(items, data.setdefault("idx", {}), CFG["hunt_max_requests"], in_window=in_window)
         json.dump({"ts": t_now, "lots": lots}, open("hunt.json", "w", encoding="utf-8"), ensure_ascii=False)
     with gzip.open("sales.json.gz", "wt", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
@@ -353,6 +393,8 @@ def main():
     print(f"Обновлено предметов: {done}, новых продаж: {got}; осталось запросов CSFloat: {left}; "
           f"в очереди: {max(0, len(due) - done)}; всего в базе: {total} продаж по {len(data['sales'])} предметам")
     json.dump({"updated": now.strftime("%Y-%m-%d %H:%M МСК"), "items": len(data["sales"]), "sales": total,
+               "last_success_ts": int(time.time()) if done else previous_success(),
+               "history_requests": len(attempted), "new_sales": got, "history_remaining": left,
                "queue": max(0, len(due) - done)}, open("status.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
 

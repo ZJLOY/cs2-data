@@ -33,6 +33,7 @@
  "float_confirm_min_usd": 3,
  "float_confirm_min_roi": 0.1,
  "float_deal_min_sales": 3,
+ "float_confirm_min_sales": 5,
  "fees": {
   "csfloat": 0.02
  },

@@ -12,12 +12,12 @@ def csfloat_net_factor(cfg):
         1 - cfg.get("withdraw_fees", {}).get("csfloat", 0.025))
 
 
-def history_priority(cfg, lots, wanted, market, history, fetched, now, every, limit=15):
+def history_priority(cfg, lots, wanted, market, history, fetched, now, every, limit=15, *, near_first=False):
     """Названия с недорогими активными лотами и нехваткой свежих аналогов."""
     net = csfloat_net_factor(cfg)
     min_usd = cfg.get("float_confirm_min_usd", 3)
     min_roi = cfg.get("float_confirm_min_roi", 0.10)
-    min_sales = cfg.get("float_deal_min_sales", 3)
+    min_sales = cfg.get("float_confirm_min_sales", 5) if near_first else cfg.get("float_deal_min_sales", 3)
     recent = now - 7 * 86400
     older = now - 14 * 86400
     ranked = {}
@@ -41,7 +41,8 @@ def history_priority(cfg, lots, wanted, market, history, fetched, now, every, li
                 continue
             profit = reference * net - price
             if profit > min_usd and profit >= min_roi * price:
-                score = (len(close) > 0, profit, market.get(name, {}).get("v30") or 0, -fetched.get(name, 0))
+                depth = len(close) if near_first else bool(close)
+                score = (depth, profit, market.get(name, {}).get("v30") or 0, -fetched.get(name, 0))
                 if name not in ranked or score > ranked[name]:
                     ranked[name] = score
     return sorted(ranked, key=ranked.get, reverse=True)[:limit]

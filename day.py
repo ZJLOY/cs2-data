@@ -4,7 +4,7 @@
 
   • cf_lots.json   — лоты CSFloat для сделок: поиск по всему рынку, охота за редкими номерами, ходовые предметы
                      и скины с паттернами по очереди (тот же поиск, что в анализаторе — общий файл cfround.py);
-  • sales.json.gz  — история продаж CSFloat по ходовым предметам: каждый — не реже раза в day_sales_hours часов;
+  • sales.json.gz  — история продаж CSFloat: приоритет наименований с активными лотами и быстро меняющейся историей;
   • pat_db.json.gz — цены редких паттернов (cs2pattern-prices.com), раз в pattern_refresh_days дней.
 
 Настройки поиска (deal.json) — копия нужных настроек анализатора, её обновляет команда «python skins.py push».
@@ -152,24 +152,31 @@ def main():
     budget = (deal.get("patterns_max_price_rub") or 10 ** 9) / rate
     pattern_priority = priority_sales(lis_lots, lots, pat_db, data["fetched"], t_now, every, budget)
     trial = state.setdefault("history_trial", [])
-    priority_rules = {**deal, "float_confirm_min_usd": 2} if len(trial) < TRIAL_ROUNDS else deal
-    float_priority = history_priority(priority_rules, lots, wanted - set(pattern_priority), sp, data["sales"],
-                                     data["fetched"], t_now, every)
-    priority = [n for pair in zip_longest(pattern_priority, float_priority) for n in pair if n is not None]
-    priority_set = set(priority)
-    due = priority + sorted((n for n in wanted | pat_names if n not in priority_set and t_now - data["fetched"].get(n, 0) >= every),
-                 key=lambda n: (data["fetched"].get(n, 0), n not in pat_names,
-                                -((sp.get(n) or {}).get("v30") or 0), n))
+    float_priority = history_priority(deal, lots, wanted - set(pattern_priority), sp, data["sales"],
+                                     data["fetched"], t_now, min(every, 3600), near_first=True)
+    priority = [n for pair in zip_longest(float_priority, pattern_priority) for n in pair if n is not None]
+    intervals = dict.fromkeys(wanted | pat_names, every / 3600)
+    due = priority + harvest.history_due(data, intervals, t_now, early=True)
     print(f"История CSFloat: в начале очереди редкие лоты — {len(pattern_priority)}, "
           f"лоты с потенциальной прибылью и малой выборкой — {len(float_priority)}")
     deadline = t0 + float(CFG.get("day_time_budget_s", 600))
-    pairs, before = prepare_history_trial(trial, pattern_priority, float_priority, due, lots, data, t_now)
+    pairs, before = [], {}
+    if len(trial) < TRIAL_ROUNDS:
+        # Заканчиваем прежний эксперимент на прежних правилах отбора обеих очередей.
+        trial_priority = history_priority({**deal, "float_confirm_min_usd": 2}, lots, wanted - set(pattern_priority),
+                                          sp, data["sales"], data["fetched"], t_now, every)
+        trial_due = sorted((n for n in intervals if t_now - data["fetched"].get(n, 0) >= every),
+                           key=lambda n: (data["fetched"].get(n, 0), n not in pat_names,
+                                          -((sp.get(n) or {}).get("v30") or 0), n))
+        pairs, before = prepare_history_trial(trial, pattern_priority, trial_priority, trial_due, lots, data, t_now)
     if pairs:
         front = [name for pair in zip_longest(pattern_priority, (n for pair in pairs for n in pair))
                  for name in pair if name is not None]
-        due = list(dict.fromkeys(front + due))
+        due = front + due
+    due = list(dict.fromkeys(due))
     attempted = set()
-    done, got, left = harvest.collect_sales(data, due, deadline, int(CFG.get("day_sales_max", 200)), attempted=attempted)
+    done, got, left = harvest.collect_sales(data, due, deadline, int(CFG.get("day_sales_max", 200)),
+                                            attempted=attempted, use_remaining=True)
     record_history_trial(trial, pairs, before, lots, data, attempted, t_now)
     save("day_state.json", state)
     data["updated"] = t_now
@@ -183,6 +190,7 @@ def main():
           f"осталось запросов {left}")
     json.dump({"updated": now.strftime("%Y-%m-%d %H:%M МСК"), "lots": sum(map(len, lots.values())),
                "cf_requests": info["requests"], "sales_items": done, "queue": max(0, len(due) - done),
+               "history_requests": len(attempted), "new_sales": got, "history_remaining": left,
                "float_priority": len(float_priority),
                "float_priority_done": sum(data["fetched"].get(n, 0) >= t_now for n in float_priority),
                "history_trial_rounds": len(trial), "history_trial_pairs": sum(len(r["pairs"]) for r in trial)},

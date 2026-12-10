@@ -9,10 +9,15 @@ on:
     - cron: "25 3-12 * * 1,5"  # пн, пт 06:25–15:25 МСК
     - cron: "25 3-8 * * 2,4"   # вт, чт 06:25–11:25 МСК
     - cron: "25 3-7 * * 3"     # ср    06:25–10:25 МСК
+    - cron: "47 0-13,21-23 * * *"  # резерв; скрипт проверяет ночное окно и свежесть архива
   workflow_dispatch:
     inputs:
       force:
         description: "Собрать сейчас, даже в свободные часы"
+        type: boolean
+        default: false
+      backup:
+        description: "Запустить только при просроченной ночной истории"
         type: boolean
         default: false
 
@@ -26,7 +31,7 @@ concurrency:
 jobs:
   harvest:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       GH_TOKEN: ${{ github.token }}
       CSFLOAT_API_KEY: ${{ secrets.CSFLOAT_API_KEY }}
@@ -37,15 +42,30 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Проверить, нужен ли резервный сбор
+        id: plan
+        env:
+          BACKUP: ${{ github.event.schedule == '47 0-13,21-23 * * *' || inputs.backup }}
+        run: |
+          gh release download data -p status.json --output previous-status.json
+          rm -f status.json
+          run=true
+          if [ "$BACKUP" = true ]; then
+            run=$(python harvest.py --check-backup)
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
       - run: pip install brotli
+        if: steps.plan.outputs.run == 'true'
 
       - name: Скачать прошлые данные
+        if: steps.plan.outputs.run == 'true'
         run: |
           gh release download data -p sales.json.gz -p items.json
-          mv status.json previous-status.json
           gzip -t sales.json.gz
 
       - uses: actions/upload-artifact@v4
+        if: steps.plan.outputs.run == 'true'
         with:
           name: sales-before-${{ github.run_id }}-${{ github.run_attempt }}
           path: sales.json.gz
@@ -53,6 +73,7 @@ jobs:
           compression-level: 0
 
       - run: python harvest.py ${{ inputs.force && '--force' || '' }}
+        if: steps.plan.outputs.run == 'true'
 
       - name: Загрузить данные
         if: hashFiles('status.json') != ''

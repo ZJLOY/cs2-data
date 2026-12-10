@@ -3,9 +3,42 @@ import unittest
 from unittest.mock import patch
 
 import harvest
+from cf_trial import history_priority
 
 
 class HarvestTest(unittest.TestCase):
+    def test_history_queue_uses_page_span_and_preserves_old_archives(self):
+        now = 1_800_000_000
+        data = {"fetched": {n: now - 12 * 3600 for n in ("fast", "slow", "legacy")},
+                "history_windows": {"fast": 18 * 3600, "slow": 9 * 86400}}
+        intervals = {"fast": 44, "slow": 44, "legacy": 44, "new": 44}
+        self.assertEqual(["new", "fast"], harvest.history_due(data, intervals, now, early=True))
+        data["fetched"]["legacy"] = now - 35 * 3600
+        self.assertEqual(["new", "fast", "legacy"], harvest.history_due(data, intervals, now, early=True))
+
+    def test_uses_remaining_quota_only_until_reserve_or_unknown_quota(self):
+        names = ["one", "two", "three", "four"]
+        rows = [[1000 + i * 60, 10, 0.1, 1, 0] for i in range(40)]
+        for remaining, expected in ((None, 1), (100, 2)):
+            data = {"sales": {}, "fetched": {}}
+            replies = [(rows, remaining, None), (rows, harvest.CFG["reserve"], None)]
+            with self.subTest(remaining=remaining), patch.object(harvest.time, "sleep"), \
+                    patch.object(harvest, "csfloat_sales", side_effect=replies) as get:
+                done, _, _ = harvest.collect_sales(data, names, time.time() + 30, 1, use_remaining=True)
+            self.assertEqual(expected, done)
+            self.assertEqual(expected, get.call_count)
+            self.assertEqual(39 * 60, data["history_windows"]["one"])
+
+    def test_candidate_closer_to_float_confirmation_takes_priority(self):
+        now = 1_800_000_000
+        names = {"A (Minimal Wear)", "B (Minimal Wear)"}
+        offers = {name: [[10 if name.startswith("A") else 8, 0.08]] for name in names}
+        history = {name: [[now - i - 1, 20, 0.08, i] for i in range(4 if name.startswith("A") else 1)]
+                   for name in names}
+        cfg = {"filters": {"min_price": 1, "max_price": 100}, "float_confirm_min_sales": 5}
+        self.assertEqual(["A (Minimal Wear)", "B (Minimal Wear)"],
+                         history_priority(cfg, offers, names, {}, history, {}, now, 3600, near_first=True))
+
     def test_distinct_sales_and_retry(self):
         data = {"sales": {"x": [[10, 5, 0.15, 1, 0]]}, "fetched": {}}
         batch = [[10, 5, 0.15, 1, 0], [10, 5, None, None, 0]]
