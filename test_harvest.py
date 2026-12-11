@@ -9,6 +9,37 @@ from cf_trial import has_wear, history_priority
 
 
 class HarvestTest(unittest.TestCase):
+    def test_float_queue_uses_skin_bounds_and_distinct_copies_across_two_weeks(self):
+        now = 1800000000
+        cfg = {"filters": {"min_price": 1, "max_price": 100}, "float_deal_min_sales": 3,
+               "float_confirm_min_sales": 5, "float_confirm_min_usd": 2}
+        a, b = "A (Field-Tested)", "B (Field-Tested)"
+        edge = "AWP | Safari Mesh (Factory New)"
+        lots = {a: [[10, .20, 1]], b: [[5, .20, 2]], edge: [[5, .061, 3]]}
+        history = {a: [[now-1, 16, .217, 8], [now-2, 15, .217, 8], [now-8*86400, 17, .216, 7]],
+                   b: [[now-1, 30, .20, 6]], edge: [[now-1, 20, .0601, 9]]}
+
+        def ranked():
+            return history_priority(cfg, lots, set(lots), {}, history, {}, now, 3600, near_first=True)
+
+        self.assertEqual([a, b], ranked())
+        history[a].append([now-10*86400, 14, .202, 5])
+        self.assertEqual([b], ranked())
+
+    def test_rare_queue_prioritizes_one_comparable_premium_sale(self):
+        from day import priority_sales
+        day = 20000 * 86400
+        a, b = "A (Field-Tested)", "B (Field-Tested)"
+        db = {"A": [{"seeds": [11]}], "B": [{"seeds": [12]}]}
+        offers = {a: [[1, .2, 11]], b: [[7, .2, 12]]}
+        rows = [[day-i*86400, 5, .201, i] for i in range(1, 4)]
+        rows.append([day, 10, .2, 12])
+        self.assertEqual([b], priority_sales(offers, {}, db, {}, day+86400, 3600, 100,
+                                             limit=1, history={b: rows}))
+        rows.append([day+2, 10, .2, 12])
+        self.assertEqual([a], priority_sales(offers, {}, db, {}, day+86400, 3600, 100,
+                                             limit=1, history={b: rows}))
+
     def test_listing_bonus_waits_for_history_and_patterns_and_preserves_reserves(self):
         deadline = time.time() + 30
         base = {"requests": 86, "left": 52, "pattern_phase_complete": True}

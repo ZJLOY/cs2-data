@@ -15,10 +15,15 @@ import json
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timezone
+from collections import Counter, defaultdict
+from statistics import median
+
+import float_rules as rules
 from itertools import zip_longest
 
 import cfround
+import cf_trial
 from cf_trial import has_wear, history_lot_scores, history_priority
 import forky
 import harvest
@@ -48,24 +53,81 @@ def save(path, obj):
 
 
 def pattern_base(name):
-    return cfround.pattern_base(name.replace("★ StatTrak™ ", "★ ", 1))
+    return rules.pattern_base(name)
 
 
-def priority_sales(lis_lots, cf_lots, pat_db, fetched, now, every, budget, limit=25):
-    """Refresh titles with affordable rare listings before the regular sales queue."""
+def pattern_priority_scores(name, offers, groups, history, now, deal):
+    """Rank one-sale seeds using the ordinary price before the sale, without confirming a deal."""
+    wear = name.rsplit(" (", 1)[-1].rstrip(")")
+    code = {"Factory New": "FN", "Minimal Wear": "MW", "Field-Tested": "FT",
+            "Well-Worn": "WW", "Battle-Scarred": "BS"}.get(wear)
+    if not code:
+        return
+    kind = "st" if "StatTrak™ " in name else "normal"
+    window = rules.float_window(name)
+    start = now - deal.get("pattern_sales_days", 180) * 86400
+    by_seed = defaultdict(dict)
+    counts = Counter(seed for _, _, seed in offers)
+    catalog_only = {seed for group in groups if group.get("source") == "forky" for seed in group["seeds"]}
+    for group in groups:
+        for sale in group.get("sales", []):
+            if len(sale) < 6 or sale[0] not in counts or tuple(sale[1:3]) != (code, kind) or sale[5] is None:
+                continue
+            stamp = int(datetime.fromisoformat(sale[4]).replace(tzinfo=timezone.utc).timestamp())
+            if start <= stamp <= now:
+                key = (stamp, round(sale[5], 7), round(sale[3], 2))
+                identity = str(sale[6]) if len(sale) > 6 else ""
+                by_seed[sale[0]].setdefault(key, set()).add(identity)
+    history = [r for r in history if len(r) < 5 or (r[4] or 0) <= .3 * r[1]]
+    ordinary = rules.plain_sale_rows(name, history, {rules.pattern_base(name): groups})
+    for ts, price, fl, seed, *_ in history:
+        if seed in counts and seed not in catalog_only and fl is not None and start <= ts <= now:
+            key = (ts // 86400 * 86400, round(fl, 7), round(price, 2))
+            by_seed[seed].setdefault(key, set()).add(str(ts))
+    net = cf_trial.csfloat_net_factor(deal)
+    for seed, events in by_seed.items():
+        evidence = []
+        for (day, fl, price), ids in events.items():
+            prices = [r[1] for r in ordinary if day - 30 * 86400 <= r[0] < day
+                      and r[2] is not None and abs(r[2] - fl) <= window and r[1] > 0]
+            if len(prices) >= 3:
+                copies = max(1, sum(len(i) >= 15 for i in ids), sum(len(i) == 10 for i in ids))
+                evidence.extend([(day, fl, price, price / median(prices))] * copies)
+        for buy, value, number in offers:
+            if number != seed:
+                continue
+            nearby = [e for e in evidence if abs(e[1] - value) <= window]
+            if len(nearby) != 1:
+                continue
+            day, _, price, ratio = nearby[0]
+            profit = price * net - buy
+            if ratio > 1 + deal.get("pattern_plain_margin", .15) and profit > 0:
+                yield (profit >= max(deal.get("pattern_min_profit_usd", 1),
+                                     buy * deal.get("pattern_min_profit", .25)),
+                       day >= now - deal.get("pattern_recent_days", 60) * 86400,
+                       profit, ratio, day, counts[seed], -buy)
+
+
+def priority_sales(lis_lots, cf_lots, pat_db, fetched, now, every, budget, limit=25, *,
+                   mc_lots=None, history=None, deal=None):
+    offers = defaultdict(list)
     seeds = {base: {int(seed) for group in groups for seed in group["seeds"]} for base, groups in pat_db.items()}
-    lowest = {}
-    for market in (lis_lots, cf_lots):
+    for market in (lis_lots, cf_lots, mc_lots or {}):
         for name, rows in market.items():
-            eligible = seeds.get(pattern_base(name))
+            eligible = seeds.get(rules.pattern_base(name))
             if not eligible or name.startswith("Souvenir ") or now - fetched.get(name, 0) < every:
                 continue
-            best = min((price for price, fl, seed, *_ in rows
-                        if fl is not None and str(seed).isdigit() and int(seed) in eligible and price <= budget),
-                       default=None)
-            if best is not None:
-                lowest[name] = min(best, lowest.get(name, best))
-    return sorted(lowest, key=lambda name: (fetched.get(name, 0), lowest[name], name))[:limit]
+            for price, fl, seed, *_ in rows:
+                if fl is not None and str(seed).isdigit() and int(seed) in eligible and 0 < price <= budget:
+                    offers[name].append((price, fl, int(seed)))
+
+    def rank(name):
+        scores = pattern_priority_scores(name, offers[name], pat_db[rules.pattern_base(name)],
+                                         (history or {}).get(name, ()), now, deal or {})
+        best = max(scores, default=())
+        return (bool(best), best, -fetched.get(name, 0), -min(row[0] for row in offers[name]), name)
+
+    return sorted(offers, key=rank, reverse=True)[:limit]
 
 
 def external_history(deal, books, market, data, seeds, pattern_first, now, every):
@@ -75,10 +137,10 @@ def external_history(deal, books, market, data, seeds, pattern_first, now, every
         for name, rows in catalog.items():
             if has_wear(name) and name not in pattern_first:
                 offers.setdefault(name, []).extend((*row[:5], source) for row in rows if row[4] is not None)
-    rare = {name: seeds[pattern_base(name)] for name in offers if pattern_base(name) in seeds}
-    rules = {**deal, "float_confirm_min_usd": deal.get("external_float_confirm_min_usd",
+    rare = {name: seeds[rules.pattern_base(name)] for name in offers if rules.pattern_base(name) in seeds}
+    queue_rules = {**deal, "float_confirm_min_usd": deal.get("external_float_confirm_min_usd",
                                                       deal.get("float_confirm_min_usd", 3))}
-    ranked = history_lot_scores(rules, offers, offers.keys(), market, data["sales"], data["fetched"],
+    ranked = history_lot_scores(queue_rules, offers, offers.keys(), market, data["sales"], data["fetched"],
                                now, every, near_first=True, rare_seeds=rare)
     names = sorted(ranked, key=lambda name: ranked[name][0][0], reverse=True)
     return {name: {"offers": [[price, fl, seed, str(lot_id), source]
@@ -163,7 +225,7 @@ def main():
     with ThreadPoolExecutor(max_workers=2) as exports:
         lis_job = (exports.submit(sources.lisskins, lis_names | external_names, lambda _: False)
                    if "Lis-Skins" in markets else None)
-        mc_job = (exports.submit(sources.mcsgo_lots, external_names, lambda _: False,
+        mc_job = (exports.submit(sources.mcsgo_lots, external_names | lis_names, lambda _: False,
                                  min_transfer=int(deal.get("mcsgo_min_transfer", 70)))
                   if "Market.CSGO" in markets and deal.get("mcsgo_lots", True) else None)
         try:
@@ -229,7 +291,8 @@ def main():
     t_now, every = int(time.time()), float(CFG.get("day_sales_hours", 6)) * 3600
     budget = (deal.get("patterns_max_price_rub") or 10 ** 9) / rate
     pattern_priority = priority_sales({name: lis_lots[name] for name in lis_names & lis_lots.keys()},
-                                      lots, pat_db, data["fetched"], t_now, every, budget)
+                                      lots, pat_db, data["fetched"], t_now, every, budget,
+                                      mc_lots=mc_lots, history=data["sales"], deal=deal)
     pattern_first = set(pattern_priority)
     trial = state.setdefault("history_trial", [])
     wear_wanted = {name for name in wanted if has_wear(name)}
@@ -238,8 +301,9 @@ def main():
     external = external_history(deal, {"Lis-Skins": lis_lots, "Market.CSGO": mc_lots}, sp, data, seeds,
                                pattern_first, t_now, min(every, 3600))
     del lis_lots, mc_lots
-    rare_seeds = {name: seeds[pattern_base(name)] for name in active_skins if pattern_base(name) in seeds}
-    float_priority = history_priority(deal, lots, active_skins - pattern_first, sp, data["sales"],
+    rare_seeds = {name: seeds[rules.pattern_base(name)] for name in active_skins if rules.pattern_base(name) in seeds}
+    float_rules = {**deal, "float_confirm_min_usd": deal.get("external_float_confirm_min_usd", 2)}
+    float_priority = history_priority(float_rules, lots, active_skins - pattern_first, sp, data["sales"],
                                      data["fetched"], t_now, min(every, 3600), limit=None,
                                      near_first=True, rare_seeds=rare_seeds)
     priority = [n for pair in zip_longest(float_priority[:15], pattern_priority) for n in pair if n is not None]

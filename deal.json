@@ -40,5 +40,12 @@
  },
  "withdraw_fees": {
   "csfloat": 0.025
- }
+ },
+ "float_deal_width_scale": 2,
+ "float_deal_days": 14,
+ "pattern_sales_days": 180,
+ "pattern_min_profit": 0.25,
+ "pattern_recent_days": 60,
+ "pattern_min_profit_usd": 1.0,
+ "pattern_plain_margin": 0.15
 }

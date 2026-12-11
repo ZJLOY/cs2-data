@@ -1,7 +1,9 @@
 """Подбор диапазонов float для проверки недорогих лотов CSFloat."""
 from bisect import bisect_left, bisect_right
 from math import ceil, floor
-from statistics import median_low
+from statistics import median, median_low
+
+import float_rules as rules
 
 
 ARMS = ("best_deal", "float_target")
@@ -25,13 +27,62 @@ def history_priority(cfg, lots, wanted, market, history, fetched, now, every, li
     return sorted(ranked, key=lambda name: ranked[name][0][0], reverse=True)[:limit]
 
 
+def pending_lots(cfg, name, offers, history, rare, market, now):
+    """Only queue lots missing a usable 7/14-day quote, nearest to confirmation first."""
+    minimum = cfg.get("float_deal_min_sales", cfg.get("float_confirm_min_sales", 3))
+    width_scale = cfg.get("float_deal_width_scale", rules.FLOAT_DEAL_WIDTH_SCALE)
+    days = cfg.get("float_deal_days", rules.FLOAT_DEAL_DAYS)
+    rows = [r[:4] for r in history if now - days * 86400 <= r[0] <= now and r[2] is not None
+            and (len(r) < 5 or (r[4] or 0) <= 0.3 * r[1])]
+    base = rules.pattern_base(name)
+    catalog = {base: [{"seeds": rare}]} if rare else {}
+    rare = set(rare) | rules.ADDITIONAL_PATTERN_SEEDS.get(base, frozenset())
+
+    def ordinary(sample):
+        plain = rules.plain_sale_rows(name, sample, catalog)
+        usual = median(r[1] for r in plain) if len(plain) >= 3 else None
+        copies = rules.latest_float_copies(rules.plain_sale_rows(name, plain, catalog, usual))
+        return sorted((r[2], r[1]) for r in copies)
+
+    def close_prices(samples, fl, width):
+        start = bisect_left(samples, (fl - width / 2,))
+        end = bisect_right(samples, (fl + width / 2, float("inf")))
+        return [p for value, p in samples[start:end] if abs(value - fl) <= width / 2]
+
+    recent = ordinary(rows)
+    week = ordinary([r for r in rows if now - r[0] <= rules.FLOAT_WEEK_DAYS * 86400])
+    fee = 1 - csfloat_net_factor(cfg)
+    limits = cfg["filters"]
+    for row in offers:
+        price, fl = row[:2]
+        if fl is None or not limits["min_price"] <= price <= limits["max_price"]:
+            continue
+        if len(row) > 2 and str(row[2]).isdigit() and int(row[2]) in rare:
+            continue
+        width = rules.float_deal_window(name, fl, scale=width_scale)
+        if not width:
+            continue
+        fresh = close_prices(week, fl, width)
+        close = close_prices(recent, fl, width)
+        if len(fresh) >= minimum or (fresh and len(close) >= minimum):
+            continue
+        prices = fresh or close
+        reference = median_low(prices) if prices else market.get("m7") or market.get("m30")
+        profit = rules.float_deal_profit(reference, price, fee, cfg)
+        if profit is None:
+            continue
+        # A stale sample still needs a fresh sale, even when it already contains three copies.
+        depth = min(len(close), minimum - 1)
+        yield (depth, bool(fresh), len(fresh), profit, market.get("v30") or 0), row
+
+
 def history_lot_scores(cfg, lots, wanted, market, history, fetched, now, every, *,
                        near_first=False, rare_seeds=None):
     """По каждому наименованию возвращает подходящие лоты и их приоритет."""
     net = csfloat_net_factor(cfg)
     min_usd = cfg.get("float_confirm_min_usd", 3)
     min_roi = cfg.get("float_confirm_min_roi", 0.10)
-    min_sales = cfg.get("float_confirm_min_sales", 5) if near_first else cfg.get("float_deal_min_sales", 3)
+    min_sales = cfg.get("float_deal_min_sales", 3)
     recent = now - 7 * 86400
     older = now - 14 * 86400
     ranked = {}
@@ -39,6 +90,13 @@ def history_lot_scores(cfg, lots, wanted, market, history, fetched, now, every, 
         if "Doppler" in name or now - fetched.get(name, 0) < every:
             continue
         rare = (rare_seeds or {}).get(name, ())
+        if near_first:
+            matches = list(pending_lots(cfg, name, lots[name], history.get(name, ()), rare,
+                                        market.get(name, {}), now))
+            if matches:
+                ranked[name] = matches
+            continue
+        # Frozen control for the running paired experiment.
         typical = market.get(name, {}).get("m7") or market.get(name, {}).get("m30")
         sales = [(ts, price, fl, seed) for ts, price, fl, seed, *extra in history.get(name, ())
                  if older <= ts <= now and fl is not None and seed not in rare
@@ -60,7 +118,7 @@ def history_lot_scores(cfg, lots, wanted, market, history, fetched, now, every, 
                 continue
             profit = reference * net - price
             if profit > min_usd and profit >= min_roi * price:
-                depth = len(close) if near_first else bool(close)
+                depth = bool(close)
                 score = (depth, profit, market.get(name, {}).get("v30") or 0, -fetched.get(name, 0))
                 ranked.setdefault(name, []).append((score, row))
     for matches in ranked.values():
