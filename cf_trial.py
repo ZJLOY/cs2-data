@@ -126,7 +126,7 @@ def history_lot_scores(cfg, lots, wanted, market, history, fetched, now, every, 
     return ranked
 
 
-def target_jobs(cfg, wanted, patterns, history, asks, now, count, offset):
+def target_jobs(cfg, wanted, patterns, history, asks, now, count, offset, *, adaptive=False, pool_size=None):
     """По одному диапазону с недавними сравнимыми продажами на название."""
     net_factor = csfloat_net_factor(cfg)
     min_usd = cfg.get("float_confirm_min_usd", 3)
@@ -155,6 +155,9 @@ def target_jobs(cfg, wanted, patterns, history, asks, now, count, offset):
         best = None
         for fl in dict.fromkeys(values):
             radius = min(0.001, fl / 4, (1 - fl) / 4)
+            if adaptive:
+                width = rules.float_deal_window(name, fl, scale=cfg.get("float_deal_width_scale", 2))
+                radius = (width or 0) / 2
             if not radius:
                 continue
             left = bisect_left(values, fl - radius)
@@ -169,15 +172,26 @@ def target_jobs(cfg, wanted, patterns, history, asks, now, count, offset):
                 continue
             score = (round(cap / (100 * ask), 6), len(prices), -fl)
             if best is None or score > best[0]:
-                best = (score, {"market_hash_name": name, "sort_by": "lowest_price", "tag": "float_target",
+                best = (score, {"market_hash_name": name, "sort_by": "lowest_price", "tag": "float_adaptive" if adaptive else "float_target",
                                 "min_float": round(fl - radius, 8), "max_float": round(fl + radius, 8),
                                 "min_price": int(limits["min_price"] * 100), "max_price": cap})
         if best:
             targets.append(best)
     targets.sort(key=lambda pair: pair[0], reverse=True)
     # Держим приоритет на верхней части списка и перебираем её между проходами.
-    pool = [job for _, job in targets[:max(12, count * 4)]]
+    pool = [job for _, job in targets[:pool_size or max(12, count * 4)]]
     if not pool:
         return []
     start = offset % len(pool)
     return (pool[start:] + pool[:start])[:count]
+
+
+def paired_targets(cfg, wanted, patterns, history, asks, now, index):
+    # Rotate through the same candidate pool, matching name, wear and variant.
+    for fixed in target_jobs(cfg, wanted, patterns, history, asks, now, 12, index, pool_size=12):
+        adaptive = target_jobs(cfg, {fixed["market_hash_name"]}, patterns, history, asks, now,
+                               1, 0, adaptive=True)
+        if adaptive:
+            jobs = [fixed, adaptive[0]]
+            return jobs[::-1] if index % 2 else jobs
+    return []

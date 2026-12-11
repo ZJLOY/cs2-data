@@ -8,7 +8,7 @@ ZJLOY/cs2-data (копия этого файла и sources.py; обновляе
 import time
 
 import sources
-from cf_trial import target_jobs
+from cf_trial import paired_targets, target_jobs
 
 DEAL_ALL = {"Skinport", "Buff163", "CSFloat", "Market.CSGO", "Waxpeer", "DMarket", "CS.Money", "Lis-Skins"}
 
@@ -86,7 +86,12 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
     scan = dict(cfg.get("csfloat_scan", {"most_recent": 2, "best_deal": 3, "highest_discount": 2, "lowest_float": 2}))
     count = min(max(0, int(cfg.get("csfloat_target_pages", 0))), max(0, scan.get("best_deal", 0) - 1))
     offset = int(state.get("cf_target_rot") or 0)
-    targets = target_jobs(cfg, wanted, pat_db, history or {}, asks or {}, int(time.time()), count, offset) if count else []
+    runs = state.get("window_trial")
+    paired = runs is not None and len(runs) < 30 and count == 2
+    if paired:
+        targets = paired_targets(cfg, wanted, pat_db, history or {}, asks or {}, int(time.time()), len(runs))
+    else:
+        targets = target_jobs(cfg, wanted, pat_db, history or {}, asks or {}, int(time.time()), count, offset) if count else []
     scan["best_deal"] = scan.get("best_deal", 0) - len(targets)
     scan_jobs = [{"sort_by": s, "min_price": lo_c, "max_price": hi_c, "pages": n, "tag": s} for s, n in scan.items() if n]
     # охота за номерами: один запрос на скин сразу по его редким номерам (пачками по csfloat_hunt_chunk)
@@ -106,12 +111,14 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
     control = [j for j in scan_jobs if targets and j["sort_by"] == "best_deal"]
     # Начинаем сравнение с одного целевого запроса и контрольной выдачи: при малом остатке
     # квоты так успевают поработать оба способа, а страницы Best Deal остаются непрерывными.
-    jobs = targets[:1] + control + targets[1:] + first + hunt_jobs
+    jobs = (targets + control if paired else targets[:1] + control + targets[1:]) + first + hunt_jobs
     jobs += [j for j in scan_jobs if j not in first and j not in control] + item_jobs
     log(f"CSFloat: поиск по рынку ({sum(j['pages'] for j in scan_jobs)} стр.), охота за номерами — {len(hunt_jobs)} запросов "
         f"(скины с {h_start + 1}-го из {len(hunt_bases)}), лоты по {len(core)} самым ходовым, {len(chunk)} ходовым по очереди "
         f"(с {c_start + 1}-го из {len(rest)}) и {len(pn)} с паттернами (с {p_start + 1}-го из {len(p_all)})...")
     c_all, info = sources.csfloat_lots(jobs, key, reserve=reserve, log=log, max_requests=max_requests)
+    if paired and targets:
+        info["window_jobs"] = targets
     if targets:
         trial = info.get("trial", {})
         state["cf_target_rot"] = offset + trial.get("float_target", {}).get("requests", 0)

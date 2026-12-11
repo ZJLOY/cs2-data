@@ -9,6 +9,30 @@ from cf_trial import has_wear, history_priority
 
 
 class HarvestTest(unittest.TestCase):
+    def test_paired_window_trial_requires_two_responses_and_deduplicates(self):
+        from cf_trial import paired_targets
+        from day import record_window_trial, window_summary
+        now = 1800000000
+        name = "Test (Field-Tested)"
+        cfg = {"filters": {"min_price": 1, "max_price": 100}, "float_confirm_min_usd": 3}
+        history = {name: [[now-1, 20, .2 + i*.0001, i] for i in range(3)]}
+        args = (cfg, {name}, {}, history, {name: {"float_ask": 12}}, now)
+        jobs = paired_targets(*args, 0)
+        self.assertEqual(jobs[::-1], paired_targets(*args, 1))
+        self.assertGreater(jobs[1]["max_float"], jobs[0]["max_float"])
+        trial = {job["tag"]: {"requests": 1, "lots": ["1"]} for job in jobs}
+        info = {"trial": trial, "window_jobs": jobs}
+        runs = []
+        params = (runs, info, {name: [[10, .2, 8, [], "1", ""]]}, history, {}, cfg, now)
+        trial["float_target"]["requests"] = 0
+        record_window_trial(*params)
+        self.assertEqual([], runs)
+        trial["float_target"]["requests"] = 1
+        record_window_trial(*params)
+        record_window_trial(*params)
+        self.assertEqual(1, window_summary(runs)["float_adaptive"]["confirmed"])
+        self.assertEqual(1, window_summary(runs)["float_target"]["confirmed"])
+
     def test_ready_float_candidate_precedes_lower_priority_external_lots(self):
         external = {"lis": {"priority": (1, True)}, "mc": {"priority": (0, False)}}
         active = {"cf": [((2, True), [])], "lis": [((0, False), [])]}

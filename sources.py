@@ -902,7 +902,7 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
     out, seen = {}, set()
     info = {"requests": 0, "left": None, "reset": None, "done": set(), "idx": {}, "pred": {}, "tags": {}, "details": {}}
     info["attempted"] = 0
-    trial = {arm: {"requests": 0, "lots": set()} for arm in ("best_deal", "float_target")}
+    trial = {arm: {"requests": 0, "lots": set()} for arm in ("best_deal", "float_target", "float_adaptive")}
     stop = False
     queue = list(jobs)
     while queue:
@@ -956,8 +956,6 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
                     log(f"  CSFloat: {name or params.get('sort_by')}: {str(e)[:80]}")
                 break
             info["requests"] += 1
-            if tag in trial:
-                trial[tag]["requests"] += 1
             if name:
                 info["done"].add(name)
             try:
@@ -974,7 +972,12 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
                 log("  CSFloat: не удалось прочитать ответ дополнительного запроса")
                 stop = True
                 break
-            for x in (d.get("data") if isinstance(d, dict) else d) or []:
+            listings = d.get("data") if isinstance(d, dict) else d
+            if not isinstance(listings, list):
+                continue
+            if tag in trial:
+                trial[tag]["requests"] += 1
+            for x in listings:
                 it = x.get("item") or {}
                 lid, price = str(x.get("id")), (x.get("price") or 0) / 100
                 if x.get("type", "buy_now") != "buy_now" or x.get("state", "listed") != "listed" or price <= 0:

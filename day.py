@@ -17,7 +17,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from collections import Counter, defaultdict
-from statistics import median
+from statistics import median, median_low
 
 import float_rules as rules
 from itertools import zip_longest
@@ -196,6 +196,65 @@ def expand_listings(key, lots, info, wanted, patterns, v30, state, budget, deadl
     return result["attempted"], result["requests"]
 
 
+def record_window_trial(runs, info, lots, sales, patterns, deal, now):
+    jobs = info.get("window_jobs", [])
+    trial = info.get("trial", {})
+    if len(runs) >= 30 or len(jobs) != 2 or any(trial.get(j["tag"], {}).get("requests") != 1 for j in jobs):
+        return
+    name = jobs[0]["market_hash_name"]
+    rows = [r[:4] for r in sales.get(name, ()) if now - 14 * 86400 <= r[0] <= now
+            and r[2] is not None and (len(r) < 5 or (r[4] or 0) <= .3 * r[1])]
+    def sample(rows):
+        plain = rules.plain_sale_rows(name, rows, patterns)
+        usual = median(r[1] for r in plain) if len(plain) >= 3 else None
+        return rules.latest_float_copies(rules.plain_sale_rows(name, plain, patterns, usual))
+
+    recent = sample(rows)
+    week = sample([r for r in rows if now - r[0] <= 7 * 86400])
+    cfg = {**deal, "float_confirm_min_usd": deal.get("external_float_confirm_min_usd", 2)}
+    fee = 1 - cf_trial.csfloat_net_factor(cfg)
+    minimum = deal.get("float_deal_min_sales", 3)
+    run = {"ts": now, "name": name}
+    for job in jobs:
+        tag = job["tag"]
+        ids = set(trial[tag]["lots"])
+        result = {"query": job, "lots": sorted(ids), "priced": [], "confirmed": {}}
+        for price, fl, seed, _, lid, *_ in lots.get(name, ()):
+            if str(lid) not in ids or fl is None:
+                continue
+            width = rules.float_deal_window(name, fl, scale=deal.get("float_deal_width_scale", 2))
+            if not width:
+                continue
+            fresh = [(r[2], r[1]) for r in week if abs(r[2]-fl) <= width]
+            close = [p for v, p in fresh if abs(v-fl) <= width/2]
+            if not close:
+                continue
+            quote = rules.estimate_float_price(fresh, fl, width, minimum)
+            if quote:
+                sell = quote.conservative
+            else:
+                nearby = [(r[2], r[1]) for r in recent if abs(r[2]-fl) <= width]
+                quote = rules.estimate_float_price(nearby, fl, width, minimum)
+                if not quote:
+                    continue
+                sell = rules.float_fallback_price(quote, median_low(close))
+            result["priced"].append(str(lid))
+            profit = rules.float_deal_profit(sell, price, fee, cfg)
+            if profit is not None:
+                result["confirmed"][str(lid)] = round(profit, 2)
+        run[tag] = result
+    runs.append(run)
+    print(f"Тест диапазонов Float: {len(runs)}/30, {name}")
+
+
+def window_summary(runs):
+    summary = {"rounds": len(runs)}
+    for arm in ("float_target", "float_adaptive"):
+        summary[arm] = {field: len({lid for run in runs for lid in run[arm][field]})
+                        for field in ("lots", "priced", "confirmed")}
+    return summary
+
+
 def main():
     now = datetime.now(MSK)
     night, _ = harvest.allowed(now)
@@ -286,6 +345,7 @@ def main():
     v30 = {n: r.get("v30") or 0 for n, r in sp.items()}
     base_limit = int(CFG["day_cf_requests"])
     t = time.time()
+    window_runs = state.setdefault("window_trial", [])
     lots, info = cfround.run(deal, KEY, wanted, pat_names, pat_db, cbase, v30,
                              rate, state, max_requests=base_limit, reserve=LISTING_RESERVE,
                              history=data["sales"], asks=mk.get("csfloat"))
@@ -340,6 +400,7 @@ def main():
     done, got, left = harvest.collect_sales(data, due, deadline, int(CFG.get("day_sales_max", 200)),
                                             attempted=attempted, use_remaining=True)
     record_history_trial(trial, pairs, before, lots, data, attempted, t_now)
+    record_window_trial(window_runs, info, lots, data["sales"], pat_db, deal, t_now)
     for name, sample in external.items():
         sample["attempted"] = name in attempted
         sample["updated"] = data["fetched"].get(name, 0) >= t_now
@@ -363,6 +424,7 @@ def main():
     total_listings = info["requests"] + bonus_attempted
     if info["requests"]:
         save("cf_lots.json", {"ts": lots_ts, "lots": lots,
+                              "window_trial": window_summary(window_runs),
                               "info": {"requests": total_listings, "left": info["left"], "reset": info["reset"],
                                        "base_requests": info["requests"], "base_left": base_listing_left,
                                        "bonus_requests": bonus_attempted,
@@ -392,6 +454,7 @@ def main():
                "nonwear_excluded": len(wanted - wear_wanted - pat_names),
                "external_priority": len(external), "external_requests": external_requests,
                "external_updated": external_updated,
+               "window_trial": window_summary(window_runs),
                "history_trial_rounds": len(trial), "history_trial_pairs": sum(len(r["pairs"]) for r in trial)},
               open("day_status.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print(f"Готово за {time.time() - t0:.0f} с")
