@@ -9,6 +9,12 @@ from cf_trial import has_wear, history_priority
 
 
 class HarvestTest(unittest.TestCase):
+    def test_ready_float_candidate_precedes_lower_priority_external_lots(self):
+        external = {"lis": {"priority": (1, True)}, "mc": {"priority": (0, False)}}
+        active = {"cf": [((2, True), [])], "lis": [((0, False), [])]}
+        due = insert_external_history(["cf", "rare", "other", "lis"], external, {"rare"}, active)
+        self.assertEqual(["cf", "rare", "lis", "mc", "other"], due)
+
     def test_float_queue_uses_skin_bounds_and_distinct_copies_across_two_weeks(self):
         now = 1800000000
         cfg = {"filters": {"min_price": 1, "max_price": 100}, "float_deal_min_sales": 3,

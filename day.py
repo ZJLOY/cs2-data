@@ -145,12 +145,17 @@ def external_history(deal, books, market, data, seeds, pattern_first, now, every
     names = sorted(ranked, key=lambda name: ranked[name][0][0], reverse=True)
     return {name: {"offers": [[price, fl, seed, str(lot_id), source]
                               for _, (price, fl, seed, _, lot_id, source) in ranked[name]],
-                   "before": recent_sales(data, name, now)} for name in names[:EXTERNAL_HISTORY_LIMIT]}
+                   "priority": ranked[name][0][0],
+                  "before": recent_sales(data, name, now)} for name in names[:EXTERNAL_HISTORY_LIMIT]}
 
 
-def insert_external_history(due, external, patterns):
+def insert_external_history(due, external, patterns, active=None):
     """Fill ordinary history slots first without moving the rare-pattern slots."""
-    ordinary = iter(dict.fromkeys([*external, *(name for name in due if name not in patterns)]))
+    scores = {name: sample.get("priority", ()) for name, sample in external.items()}
+    for name, matches in (active or {}).items():
+        scores[name] = max(scores.get(name, ()), matches[0][0])
+    candidates = sorted(scores, key=scores.get, reverse=True)
+    ordinary = iter(dict.fromkeys([*candidates, *(name for name in due if name not in patterns)]))
     return [name if name in patterns else next(ordinary) for name in due] + list(ordinary)
 
 
@@ -303,9 +308,10 @@ def main():
     del lis_lots, mc_lots
     rare_seeds = {name: seeds[rules.pattern_base(name)] for name in active_skins if rules.pattern_base(name) in seeds}
     float_rules = {**deal, "float_confirm_min_usd": deal.get("external_float_confirm_min_usd", 2)}
-    float_priority = history_priority(float_rules, lots, active_skins - pattern_first, sp, data["sales"],
-                                     data["fetched"], t_now, min(every, 3600), limit=None,
-                                     near_first=True, rare_seeds=rare_seeds)
+    active = history_lot_scores(float_rules, lots, active_skins - pattern_first, sp, data["sales"],
+                                data["fetched"], t_now, min(every, 3600), near_first=True,
+                                rare_seeds=rare_seeds)
+    float_priority = sorted(active, key=lambda name: active[name][0][0], reverse=True)
     priority = [n for pair in zip_longest(float_priority[:15], pattern_priority) for n in pair if n is not None]
     priority.extend(float_priority[15:])
     intervals = dict.fromkeys(wear_wanted | pat_names, every / 3600)
@@ -327,7 +333,7 @@ def main():
                  for name in pair if name is not None]
         due = front + due
     due = list(dict.fromkeys(due))
-    due = insert_external_history(due, external, pattern_first)
+    due = insert_external_history(due, external, pattern_first, active)
     ready = {name for name in due if data.get("retry_after", {}).get(name, 0) <= t_now}
     print(f"Общая очередь Lis-Skins и Market.CSGO: {len(external)} наименований")
     attempted = set()
