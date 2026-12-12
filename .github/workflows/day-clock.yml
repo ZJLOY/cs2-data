@@ -30,16 +30,22 @@ jobs:
             day_clock.py
             config.json
           sparse-checkout-cone-mode: false
-      - name: Check Moscow hours and dispatch day
+      - name: Select daytime or overnight collector
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          active=$(python3 day_clock.py)
-          if [ "$active" != true ]; then
-            echo "Outside daytime window"
-            exit 0
-          fi
-          gh workflow run day.yml -R "$GITHUB_REPOSITORY" --ref main
+          target=$(python3 day_clock.py)
+          case "$target" in
+            day) workflow=day.yml ;;
+            harvest)
+              gh release download data -R "$GITHUB_REPOSITORY" -p status.json -O previous-status.json
+              plan=$(python3 day_clock.py --status)
+              if [ "$plan" != run ]; then echo "Night pass still fresh"; exit 0; fi
+              workflow=harvest.yml ;;
+            skip) echo "Protected time before main scan"; exit 0 ;;
+            *) exit 1 ;;
+          esac
+          gh workflow run "$workflow" -R "$GITHUB_REPOSITORY" --ref main
   next:
     needs: tick
     if: always() && needs.tick.outputs.started != '' && !cancelled()

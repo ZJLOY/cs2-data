@@ -42,18 +42,26 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Проверить, нужен ли резервный сбор
+      - name: Проверить окно и время предыдущего сбора
         id: plan
         env:
           BACKUP: ${{ github.event.schedule == '47 0-13,21-23 * * *' || inputs.backup }}
         run: |
-          gh release download data -p status.json --output previous-status.json
+          python -c "from pc_merge import recover; recover(['status.json','sales.json.gz','items.json','hunt.json'])"
+          for delay in 0 5 15; do
+            sleep "$delay"
+            if gh release download data -p status.json --clobber -O previous-status.json && python -m json.tool previous-status.json >/dev/null; then
+              downloaded=yes
+              break
+            fi
+          done
+          test "${downloaded:-}" = yes
           rm -f status.json
-          run=true
-          if [ "$BACKUP" = true ]; then
-            run=$(python harvest.py --check-backup)
-          fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
+          args=(--plan)
+          if [ "$BACKUP" = true ]; then args+=(--backup); fi
+          result=$(python harvest.py "${args[@]}" ${{ inputs.force && '--force' || '' }})
+          echo "$result"
+          if [ "$result" = run ]; then echo "run=true" >> "$GITHUB_OUTPUT"; fi
 
       - run: pip install brotli
         if: steps.plan.outputs.run == 'true'
@@ -61,8 +69,13 @@ jobs:
       - name: Скачать прошлые данные
         if: steps.plan.outputs.run == 'true'
         run: |
-          gh release download data -p sales.json.gz -p items.json
-          gzip -t sales.json.gz
+          for delay in 0 5 15; do
+            sleep "$delay"
+            if gh release download data -p sales.json.gz -p items.json --clobber && gzip -t sales.json.gz && python -m json.tool items.json >/dev/null; then
+              exit 0
+            fi
+          done
+          exit 1
 
       - uses: actions/upload-artifact@v4
         if: steps.plan.outputs.run == 'true'
@@ -72,15 +85,21 @@ jobs:
           retention-days: 7
           compression-level: 0
 
-      - run: python harvest.py ${{ inputs.force && '--force' || '' }}
+      - name: Collect history and patterns
+        run: python harvest.py ${{ inputs.force && '--force' || '' }}
         if: steps.plan.outputs.run == 'true'
 
       - name: Загрузить данные
         if: hashFiles('status.json') != ''
         run: |
-          files=""
-          for f in sales.json.gz items.json status.json hunt.json; do [ -f "$f" ] && files="$files $f"; done
-          [ -n "$files" ] && gh release upload data $files --clobber
+          python - <<'PY'
+          from pathlib import Path
+          from pc_merge import assets, publish
+          remote = assets()
+          for name in ("sales.json.gz", "items.json", "hunt.json", "status.json"):
+              if Path(name).exists():
+                  publish(Path(name), remote[name])
+          PY
 
       - name: Раз в неделю отметиться в репозитории (иначе GitHub отключит расписание)
         run: |

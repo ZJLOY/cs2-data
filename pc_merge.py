@@ -146,7 +146,8 @@ def rename(asset, name):
 def publish(path, old):
     name = path.name
     stage = path.with_name("pending-" + name)
-    path.replace(stage)
+    import shutil
+    shutil.copyfile(path, stage)
     gh("upload","data",str(stage),"--clobber")
     remote = assets()
     staged = remote[stage.name]
@@ -167,12 +168,17 @@ def publish(path, old):
         raise
 
 
-def sync(root):
+def recover(files):
     names = assets()
-    for name in FILES:
+    for name in files:
         if name not in names and "previous-"+name in names:
             rename(names["previous-"+name], name)
             names = assets()
+    return names
+
+
+def sync(root):
+    names = recover(FILES)
     batches = sorted(n for n in names if BATCH.fullmatch(n))
     if not batches:
         return

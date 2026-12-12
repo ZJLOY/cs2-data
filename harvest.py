@@ -9,6 +9,7 @@
   • скины с редкими паттернами (каталог cs2pattern-prices.com), чья обычная копия не дороже patterns_max_usd;
   • ходовые предметы Skinport: от min_volume_30d продаж за 30 дней, цена от min_price до max_price $.
 """
+import day_clock
 import gzip
 import json
 import os
@@ -71,17 +72,7 @@ def get_json(url, headers=None):
 # ---------- когда можно собирать ----------
 
 def allowed(now):
-    """Не в свободные часы владельца и не ближе guard_minutes к началу основного сбора (у него тот же лимит CSFloat)."""
-    day = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"][now.weekday()]
-    a, b = CFG["free_hours"][day]
-    if a <= now.hour < b:
-        return False, f"свободные часы ({day} {a}–{b} МСК)"
-    for t in CFG["main_runs"].get(day, []):
-        h, m = map(int, t.split(":"))
-        start = now.replace(hour=h, minute=m, second=0, microsecond=0)
-        if timedelta(0) <= start - now < timedelta(minutes=CFG["guard_minutes"]):
-            return False, f"скоро основной сбор ({t} МСК)"
-    return True, ""
+    return day_clock.night_allowed(now, CFG)
 
 
 # ---------- список предметов ----------
@@ -158,6 +149,9 @@ def hunt(items, idx, max_requests, *, in_window=None):
                 it0 = ((d0.get("data") if isinstance(d0, dict) else d0) or [{}])[0].get("item") or {}
                 if it0.get("def_index") is not None and it0.get("paint_index"):
                     idx[base] = [it0["def_index"], it0["paint_index"]]
+            except RateLimited:
+                print("Охота: CSFloat ограничил запросы на поиск номера")
+                break
             except Exception as e:
                 print(f"  номера скина {base}: {str(e)[:60]}")
             if base not in idx:
@@ -365,12 +359,20 @@ def previous_success():
 def main():
     now = datetime.now(MSK)
     ok, why = allowed(now)
-    if "--check-backup" in sys.argv:
-        stale = now.timestamp() - previous_success() >= CFG["backup_after_minutes"] * 60
-        print("true" if ok and stale else "false")
-        return
-    if not ok and "--force" not in sys.argv:
+    if not ok and "--force" not in sys.argv and "--check-backup" not in sys.argv:
         print("Пропуск:", why)
+        return
+    if "--check-backup" in sys.argv:
+        print("true" if ok and now.timestamp() - previous_success() >= CFG["backup_after_minutes"] * 60 else "false")
+        return
+    if "--force" not in sys.argv and ("--plan" in sys.argv or os.path.isfile("previous-status.json")):
+        with open("previous-status.json", encoding="utf-8") as f:
+            previous = json.load(f)
+        if not day_clock.night_due(now, CFG, previous, "--backup" in sys.argv):
+            print("Пропуск: предыдущий ночной сбор ещё свежий")
+            return
+    if "--plan" in sys.argv:
+        print("run")
         return
     try:
         items = json.load(open("items.json", encoding="utf-8"))
@@ -401,7 +403,10 @@ def main():
             del data["sales"][n]
     data["updated"] = t_now
     if CFG.get("hunt") and (in_window is None or in_window()):  # у охоты свой бюджет
-        lots = hunt(items, data.setdefault("idx", {}), CFG["hunt_max_requests"], in_window=in_window)
+        # Reserve time for compression and verified publication before the job timeout.
+        def hunt_window():
+            return time.time() < now.timestamp() + 18 * 60 and (in_window is None or in_window())
+        lots = hunt(items, data.setdefault("idx", {}), CFG["hunt_max_requests"], in_window=hunt_window)
         json.dump({"ts": t_now, "lots": lots}, open("hunt.json", "w", encoding="utf-8"), ensure_ascii=False)
     with gzip.open("sales.json.gz", "wt", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
@@ -410,6 +415,7 @@ def main():
           f"в очереди: {max(0, len(due) - done)}; всего в базе: {total} продаж по {len(data['sales'])} предметам")
     json.dump({"updated": now.strftime("%Y-%m-%d %H:%M МСК"), "items": len(data["sales"]), "sales": total,
                "last_success_ts": int(time.time()) if done else previous_success(),
+               "night_started": int(now.timestamp()), "history_updated": done,
                "history_requests": len(attempted), "new_sales": got, "history_remaining": left,
                "queue": max(0, len(due) - done)}, open("status.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
