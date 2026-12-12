@@ -975,6 +975,8 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
             listings = d.get("data") if isinstance(d, dict) else d
             if not isinstance(listings, list):
                 continue
+            page = {"method": tag or ("item_" if name else "") + params.get("sort_by", "unknown"), "ts": int(time.time()), "ids": []}
+            info.setdefault("pages_audit", []).append(page)
             if tag in trial:
                 trial[tag]["requests"] += 1
             for x in listings:
@@ -985,6 +987,9 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
                 n = it.get("market_hash_name") or name
                 if not n or n.startswith("Souvenir "):
                     continue
+                page["ids"].append(lid)
+                if x.get("created_at"):
+                    info.setdefault("created", {})[lid] = _ts(x["created_at"])
                 if tag in trial:
                     trial[tag]["lots"].add(lid)
                 if lid in seen:

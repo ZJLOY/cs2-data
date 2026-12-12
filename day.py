@@ -34,6 +34,15 @@ from history_trial import TRIAL_ROUNDS, prepare_history_trial, recent_sales, rec
 
 EXTERNAL_HISTORY_LIMIT = 10
 LISTING_RESERVE = 10
+AUDIT_START = 1797100200  # 12 Dec 2026 21:30 MSK
+AUDIT_END = AUDIT_START + 14 * 86400
+
+
+def experiment_reserve(ts):
+    # Same arm throughout the hour, opposite assignment at the same hour tomorrow.
+    if AUDIT_START <= ts < AUDIT_END and (ts//3600 + ts//86400) % 2:
+        return 40
+    return LISTING_RESERVE
 
 
 def load(path, default):
@@ -176,7 +185,7 @@ def insert_external_history(due, external, patterns, active=None):
     return [name if name in patterns else next(ordinary) for name in due] + list(ordinary)
 
 
-def bonus_listing_budget(info, history_left, history_pending, baseline, history_reserve, deadline):
+def bonus_listing_budget(info, history_left, history_pending, baseline, history_reserve, deadline, reserve=LISTING_RESERVE):
     if info["requests"] < baseline:
         return 0, "основной проход не достиг лимита"
     if not info.get("pattern_phase_complete"):
@@ -187,13 +196,13 @@ def bonus_listing_budget(info, history_left, history_pending, baseline, history_
         return 0, "остаток квоты неизвестен"
     if time.time() >= deadline:
         return 0, "исчерпано время прохода"
-    amount = min(history_left - history_reserve, info["left"] - LISTING_RESERVE)
+    amount = min(history_left - history_reserve, info["left"] - reserve)
     if amount <= 0:
         return 0, "остаток достиг резерва"
     return amount, "есть остаток сверх обоих резервов"
 
 
-def expand_listings(key, lots, info, wanted, patterns, v30, state, budget, deadline):
+def expand_listings(key, lots, info, wanted, patterns, v30, state, budget, deadline, reserve=LISTING_RESERVE):
     """Spend the surplus on distinct ordinary names, with both reserves still in effect."""
     eligible = sorted((n for n in wanted - patterns - lots.keys() - info["done"] if has_wear(n)),
                       key=lambda name: (-(v30.get(name) or 0), name))
@@ -201,10 +210,13 @@ def expand_listings(key, lots, info, wanted, patterns, v30, state, budget, deadl
     if not names:
         return 0, 0
     bonus, result = sources.csfloat_lots([(name, "lowest_price") for name in names], key,
-                                         reserve=LISTING_RESERVE, max_requests=budget,
+                                         reserve=reserve, max_requests=budget,
                                          deadline=deadline, require_quota=True)
     state["cf_bonus_rot"] = (start + result["attempted"]) % len(eligible)
     lots.update(bonus)
+    info.setdefault("pages_audit", []).extend(dict(page,method="bonus_lowest_price")
+                                             for page in result.get("pages_audit", ()))
+    info.setdefault("created", {}).update(result.get("created", {}))
     info["done"].update(result["done"])
     for field in ("idx", "pred", "tags", "details"):
         info[field].update(result[field])
@@ -366,6 +378,16 @@ def main():
     base_limit = int(CFG["day_cf_requests"])
     t = time.time()
     window_runs = state.setdefault("window_trial", [])
+    audit_ts = int(time.time())
+    testing = AUDIT_START <= audit_ts < AUDIT_END
+    reserve = experiment_reserve(audit_ts)
+    if testing:
+        # Keep the paired window test and the total page budget unchanged.
+        scan = dict(deal.get("csfloat_scan", {}))
+        if scan.get("highest_discount", 0) >= 2 and not scan.get("lowest_float"):
+            scan["highest_discount"] -= 1
+            scan["lowest_float"] = 1
+            deal = dict(deal, csfloat_scan=scan)
     lots, info = cfround.run(deal, KEY, wanted, pat_names, pat_db, cbase, v30,
                              rate, state, max_requests=base_limit, reserve=LISTING_RESERVE,
                              history=data["sales"], asks=mk.get("csfloat"))
@@ -432,22 +454,34 @@ def main():
     state["external_history_latest"] = {"ts": t_now, "names": external}
     print(f"Общая очередь: запросов {external_requests}, обновлено наименований {external_updated}")
     pending = sum(data["fetched"].get(name, 0) < t_now for name in ready)
-    bonus_budget, bonus_reason = bonus_listing_budget(info, left, pending, base_limit, CFG["reserve"], deadline)
+    control_budget, _ = bonus_listing_budget(info, left, pending, base_limit, CFG["reserve"], deadline)
+    bonus_budget, bonus_reason = bonus_listing_budget(info, left, pending, base_limit, CFG["reserve"], deadline, reserve)
     base_listing_left = info["left"]
     bonus_attempted = bonus_succeeded = 0
     if bonus_budget:
         try:
             bonus_attempted, bonus_succeeded = expand_listings(KEY, lots, info, wanted, pat_names, v30, state,
-                                                               bonus_budget, deadline)
+                                                               bonus_budget, deadline, reserve)
         except Exception as e:
             bonus_reason = f"дополнительный этап прерван: {str(e)[:100]}"
     print(f"Дополнительные лоты CSFloat: бюджет {bonus_budget}, попыток {bonus_attempted}, "
           f"успешных запросов {bonus_succeeded}; {bonus_reason}")
     total_listings = info["requests"] + bonus_attempted
+    audit = {}
+    if testing:
+        pages = info.get("pages_audit", [])
+        summary = {"ts":audit_ts,"reserve":reserve,"possible":control_budget,"bonus":bonus_succeeded,
+                   "left":info["left"],"reset":info["reset"],"methods":{}}
+        for method in sorted({p["method"] for p in pages}):
+            batch = [p for p in pages if p["method"] == method]
+            summary["methods"][method] = [len(batch),len({i for p in batch for i in p["ids"]})]
+        state.setdefault("listing_trial", []).append(summary)
+        audit = {"listing_trial":summary,"pages_audit":pages,"created":info.get("created",{})}
+        print("J14/J15",json.dumps(summary))
     if info["requests"]:
         save("cf_lots.json", {"ts": lots_ts, "lots": lots,
                               "window_trial": window_summary(window_runs),
-                              "info": {"requests": total_listings, "left": info["left"], "reset": info["reset"],
+                              "info": {**audit,"requests": total_listings, "left": info["left"], "reset": info["reset"],
                                        "base_requests": info["requests"], "base_left": base_listing_left,
                                        "bonus_requests": bonus_attempted,
                                        "done": sorted(info["done"]), "idx": info["idx"], "pred": info["pred"],
@@ -464,7 +498,7 @@ def main():
     print(f"Продажи CSFloat: обновлено предметов {done}, новых продаж {got}; в очереди {max(0, len(due) - done)}; "
           f"осталось запросов {left}")
     json.dump({"updated": now.strftime("%Y-%m-%d %H:%M МСК"), "lots": sum(map(len, lots.values())),
-               "cf_requests": total_listings, "cf_base_requests": info["requests"],
+               "listing_trial": audit.get("listing_trial"), "cf_requests": total_listings, "cf_base_requests": info["requests"],
                "cf_base_remaining": base_listing_left, "cf_listing_remaining": info["left"],
                "cf_bonus_budget": bonus_budget, "cf_bonus_requests": bonus_attempted,
                "cf_bonus_succeeded": bonus_succeeded, "cf_bonus_reason": bonus_reason,
