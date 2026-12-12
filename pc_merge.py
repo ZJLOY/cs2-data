@@ -9,6 +9,7 @@ import tempfile
 import time
 
 FILES = ("sales.json.gz", "pat_db.json.gz", "cf_lots.json", "day_status.json", "day_state.json")
+NIGHT = ("items.json", "hunt.json", "status.json")
 BATCH = re.compile(r"pc-([0-9a-f]{64})\.json\.gz")
 TRIALS = ("history_trial", "window_trial")
 CURSORS = ("cf_hunt", "cf_rot", "cf_prot", "cf_target_rot", "cf_bonus_rot", "day_started",
@@ -26,15 +27,19 @@ def encode(data):
 
 def pack(folder, outbox):
     """Only collector output, never PC config, API keys, portfolio or logs."""
-    state = read(folder / "day_state.json")
-    started = state["day_started"]
+    night = (folder / "status.json").exists() and not (folder / "day_state.json").exists()
+    status = read(folder / ("status.json" if night else "day_status.json"))
+    state = {} if night else read(folder / "day_state.json")
+    started = status["night_started"] if night else state["day_started"]
     archive = read(folder / "sales.json.gz")
     touched = {n: ts for n, ts in archive["fetched"].items() if ts >= started}
     payload = {"version": 1, "state": {k: state[k] for k in CURSORS if k in state},
-               "status": read(folder / "day_status.json"),
+               "status": status,
                "fetched": touched, "sales": {n: archive["sales"].get(n, []) for n in touched},
                "windows": {n: archive.get("history_windows", {}).get(n, 0) for n in touched},
                "idx": archive.get("idx", {}), "cf_idx": state.get("cf_idx", {})}
+    if night:
+        payload["night"] = {name: read(folder / name) for name in NIGHT[:-1] if (folder / name).exists()}
     for key in TRIALS:
         payload[key] = [r for r in state.get(key, []) if r["ts"] >= started]
     if (folder / "cf_lots.json").exists():
@@ -69,7 +74,7 @@ def merge(files, data, now, keep_days=180):
         raise ValueError("Unsupported PC batch")
     archive, patterns, lots, status, state = (files[name] for name in FILES)
     incoming = data["state"]
-    newer = incoming["day_started"] > state.get("day_started", 0)
+    newer = "night" not in data and incoming["day_started"] > state.get("day_started", 0)
     changed = set()
     added = 0
     for name, ts in data["fetched"].items():
@@ -105,6 +110,22 @@ def merge(files, data, now, keep_days=180):
     if merged != patterns.get("db"):
         patterns["db"] = merged
         changed.add(FILES[1])
+    if "night" in data:
+        for name, value in data["night"].items():
+            if name in NIGHT[:-1] and value["ts"] > files.get(name, {}).get("ts", 0):
+                files[name] = value
+                changed.add(name)
+        previous = files["status.json"]
+        from datetime import datetime
+        from day_clock import MSK
+        old = previous.get("night_started") or datetime.strptime(
+            previous["updated"], "%Y-%m-%d %H:%M МСК").replace(tzinfo=MSK).timestamp()
+        if data["status"]["night_started"] > old:
+            files["status.json"] = dict(data["status"], source="pc",
+                last_success_ts=max(previous.get("last_success_ts", 0), data["status"]["last_success_ts"]),
+                items=len(archive["sales"]), sales=sum(map(len, archive["sales"].values())))
+            changed.add("status.json")
+        return changed, added
     if newer:
         state.update({k: incoming[k] for k in CURSORS if k in incoming})
         status = files[FILES[3]] = data["status"]
@@ -178,7 +199,7 @@ def recover(files):
 
 
 def sync(root):
-    names = recover(FILES)
+    names = recover(FILES + NIGHT)
     batches = sorted(n for n in names if BATCH.fullmatch(n))
     if not batches:
         return
@@ -199,17 +220,27 @@ def sync(root):
         data = fetch(name)
         if hashlib.sha256(encode(data)).hexdigest() != digest:
             raise ValueError("PC batch checksum mismatch")
+        if "night" in data and "status.json" not in files:
+            files.update({k:fetch(k) for k in NIGHT if k in names})
         touched, added = merge(files, data, now, read(Path("config.json"))["keep_days"])
         changed.update(touched)
-        receipts[digest] = {"ts": now, "sales": added, "started": data["state"]["day_started"]}
+        started = data["status"]["night_started"] if "night" in data else data["state"]["day_started"]
+        receipts[digest] = {"ts": now, "sales": added, "started": started,
+                            "collector": "night" if "night" in data else "day"}
         print(f"{name}: +{added} sales, history={len(state['history_trial'])}, windows={len(state['window_trial'])}")
-    for name in FILES:  # Publish the receipt only after every data file is present.
+    if "status.json" in changed:
+        files["status.json"].update(items=len(files["sales.json.gz"]["sales"]),
+                                    sales=sum(map(len, files["sales.json.gz"]["sales"].values())))
+    for name in FILES[:-1] + NIGHT + FILES[-1:]:  # Publish the receipt only after every data file is present.
         if name not in changed:
             continue
         path = root / name
         raw = json.dumps(files[name], ensure_ascii=False, separators=(",", ":")).encode()
         path.write_bytes(gzip.compress(raw, compresslevel=4) if name.endswith(".gz") else raw)
-        publish(path, names[name])
+        if name in names:
+            publish(path, names[name])
+        else:
+            gh("upload","data",str(path))
 
 
 if __name__ == "__main__":

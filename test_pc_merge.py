@@ -24,6 +24,34 @@ def batch():
 
 
 class MergeTest(unittest.TestCase):
+    def test_night_pack_merge_and_replay(self):
+        files=sample()
+        files.update({"items.json":{"ts":90}, "hunt.json":{"ts":110,"lots":[1]},
+                      "status.json":{"night_started":90,"last_success_ts":95}})
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/"config.json").write_text('{"api_key":"do not send"}')
+            (root/"status.json").write_text('{"night_started":100,"last_success_ts":103}')
+            (root/"items.json").write_text('{"ts":101,"liquid":["X"]}')
+            (root/"hunt.json").write_text('{"ts":102,"lots":[2]}')
+            sales={"sales":{"X":[[10,5,.1,1,0],[11,6,.1,1,0]],"Y":[[5,3,.2,2,0]]},
+                   "fetched":{"X":101,"Y":60}}
+            (root/"sales.json.gz").write_bytes(gzip.compress(pc.encode(sales)))
+            path=root/pc.pack(root,root)
+            data=pc.read(path)
+            self.assertNotIn(b"do not send",pc.encode(data))
+            self.assertEqual(list(data["sales"]),["X"])
+            self.assertEqual(pc.merge(files,data,120)[1],1)
+            once=copy.deepcopy(files)
+            self.assertEqual(pc.merge(files,data,125)[1],0)
+            self.assertEqual(once,files)
+            self.assertEqual(files["day_state.json"],sample()["day_state.json"])
+            self.assertEqual(files["day_status.json"],sample()["day_status.json"])
+            self.assertEqual(files["status.json"]["source"],"pc")
+            self.assertEqual(files["items.json"]["ts"],101)
+            self.assertEqual(files["hunt.json"]["lots"],[1])
+            self.assertEqual(files["status.json"]["sales"],2)
+
     def test_overlap_and_repeat(self):
         files=sample()
         self.assertEqual(pc.merge(files,batch(),110)[1],1)
