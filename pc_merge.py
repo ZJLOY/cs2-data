@@ -67,7 +67,7 @@ def merge_rounds(state, key, incoming):
         state[key+"_extra"] = ordered[30:]
 
 
-def merge(files, data, now, keep_days=180):
+def merge(files, data, now, keep_days=397):
     from day import window_summary
     import forky
     if data["version"] != 1:

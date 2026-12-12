@@ -66,7 +66,7 @@ def pattern_priority_scores(name, offers, groups, history, now, deal):
         return
     kind = "st" if "StatTrak™ " in name else "normal"
     window = rules.float_window(name)
-    start = now - deal.get("pattern_sales_days", 180) * 86400
+    start = now - deal.get("pattern_sales_days", 365) * 86400
     by_seed = defaultdict(dict)
     counts = Counter(seed for _, _, seed in offers)
     catalog_only = {seed for group in groups if group.get("source") == "forky" for seed in group["seeds"]}

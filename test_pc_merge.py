@@ -64,13 +64,18 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(files["cf_lots.json"]["ts"],100)
         self.assertEqual(files["day_status.json"]["updated"],"cloud")
 
+    def test_one_year_with_benchmark_history(self):
+        files = sample()
+        pc.merge(files, batch(), 396*86400)
+        self.assertEqual(len(files["sales.json.gz"]["sales"]["X"]), 2)
+
     def test_newer_and_expiry(self):
         files=sample()
         data=batch()
         data["state"]["day_started"]=200
         data["lots"]["ts"]=230
         data["fetched"]["X"]=235
-        pc.merge(files,data,20000000)
+        pc.merge(files,data,398*86400)
         self.assertEqual(files["sales.json.gz"]["fetched"]["X"],235)
         self.assertEqual(len(files["sales.json.gz"]["sales"]["X"]),1)
         self.assertEqual(files["day_state.json"]["cf_rot"],2)

@@ -70,7 +70,7 @@
   "pause_s": 1.0,
   "time_budget_s": 840,
   "backup_after_minutes": 100,
-  "keep_days": 180,
+  "keep_days": 397,
   "hunt": true,
   "hunt_max_tier": 2,
   "hunt_max_requests": 120,
