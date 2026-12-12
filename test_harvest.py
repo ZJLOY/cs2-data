@@ -9,6 +9,16 @@ from cf_trial import has_wear, history_priority
 
 
 class HarvestTest(unittest.TestCase):
+    def test_appraisal_limits_only_priority_profit(self):
+        from day import rank_appraisals
+        lots = {"A": [((2, True, 1, 10, 5), [10, .2, 1, [], "1"]),
+                      ((2, True, 1, 5, 5), [10, .2, 2, [], "2"]),
+                      ((1, True, 1, 20, 5), [10, .2, 3, [], "3"])]}
+        self.assertEqual(1, rank_appraisals(lots, {"1": 11, "2": 100}, {}))
+        self.assertEqual(["2","1","3"], [row[4] for score,row in lots["A"]])
+        self.assertEqual(5, lots["A"][0][0][3])
+        self.assertAlmostEqual(11*.9555-10, lots["A"][1][0][3])
+
     def test_demand_priority_and_souvenir_exclusion(self):
         from cfround import wanted_names
         now = 1800000000

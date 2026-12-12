@@ -150,6 +150,22 @@ def external_history(deal, books, market, data, seeds, pattern_first, now, every
                   "before": recent_sales(data, name, now)} for name in names[:EXTERNAL_HISTORY_LIMIT]}
 
 
+def rank_appraisals(active, predictions, deal):
+    """Cap the profit component only, preserving evidence depth and all candidates."""
+    net = cf_trial.csfloat_net_factor(deal)
+    changed = 0
+    for matches in active.values():
+        for i, (score, row) in enumerate(matches):
+            predicted = predictions.get(str(row[4])) if len(row) > 4 else None
+            if predicted and predicted > 0:
+                supported = predicted * net - row[0]
+                if supported < score[3]:
+                    matches[i] = ((*score[:3], supported, *score[4:]), row)
+                    changed += 1
+        matches.sort(key=lambda pair: pair[0], reverse=True)
+    return changed
+
+
 def insert_external_history(due, external, patterns, active=None):
     """Fill ordinary history slots first without moving the rare-pattern slots."""
     scores = {name: sample.get("priority", ()) for name, sample in external.items()}
@@ -375,6 +391,8 @@ def main():
     active = history_lot_scores(float_rules, lots, active_skins - pattern_first, sp, data["sales"],
                                 data["fetched"], t_now, min(every, 3600), near_first=True,
                                 rare_seeds=rare_seeds)
+    capped = rank_appraisals(active, info.get("pred") or {}, deal)
+    print(f"Прогноз CSFloat снизил приоритет по прибыли для {capped} лотов")
     float_priority = sorted(active, key=lambda name: active[name][0][0], reverse=True)
     priority = [n for pair in zip_longest(float_priority[:15], pattern_priority) for n in pair if n is not None]
     priority.extend(float_priority[15:])
