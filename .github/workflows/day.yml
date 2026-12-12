@@ -33,6 +33,10 @@ jobs:
 
       - run: pip install brotli ijson
 
+      - name: Retry interrupted PC sync
+        continue-on-error: true
+        run: python pc_merge.py
+
       - name: Скачать прошлые данные
         run: gh release download data -p sales.json.gz -p day_state.json -p pat_db.json.gz
 
