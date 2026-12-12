@@ -1,0 +1,60 @@
+name: day-clock
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 * * * *"  # recover after cancellation or missed dispatch
+
+# At most one timer and one pending wakeup. No lock on harvest while waiting.
+concurrency:
+  group: day-clock
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      started: ${{ steps.clock.outputs.started }}
+    steps:
+      - id: clock
+        run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            day_clock.py
+            config.json
+          sparse-checkout-cone-mode: false
+      - name: Check Moscow hours and dispatch day
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          active=$(python3 day_clock.py)
+          if [ "$active" != true ]; then
+            echo "Outside daytime window"
+            exit 0
+          fi
+          gh workflow run day.yml -R "$GITHUB_REPOSITORY" --ref main
+  next:
+    needs: tick
+    if: always() && needs.tick.outputs.started != '' && !cancelled()
+    environment: day-clock
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Continue after environment wait timer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          START: ${{ needs.tick.outputs.started }}
+        run: |
+          # Fail closed if the environment or its wait timer was removed.
+          if (( $(date +%s) - START < 1500 )); then
+            echo "::error::Check the day-clock environment wait timer"
+            exit 1
+          fi
+          gh workflow run day-clock.yml -R "$GITHUB_REPOSITORY" --ref main

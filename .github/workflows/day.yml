@@ -1,11 +1,7 @@
-# Дневной сборщик: в свободные часы владельца (когда ночной сборщик не работает) — лоты CSFloat для сделок,
-# история продаж CSFloat по ходовым предметам и цены редких паттернов. Время в cron — UTC (Москва = UTC+3).
-# Запуск каждые 30 минут с 06:05 до 23:35 МСК; в часы ночного сборщика day.py сразу выходит.
+# day-clock.yml dispatches the collector; local fallback shares the same cooldown.
 name: day
 
 on:
-  schedule:
-    - cron: "5,35 3-20 * * *"
   workflow_dispatch:
     inputs:
       force:

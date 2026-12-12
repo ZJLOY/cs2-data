@@ -22,6 +22,7 @@ from statistics import median, median_low
 import float_rules as rules
 from itertools import zip_longest
 
+import day_clock
 import cfround
 import cf_trial
 from cf_trial import has_wear, history_lot_scores, history_priority
@@ -257,16 +258,18 @@ def window_summary(runs):
 
 def main():
     now = datetime.now(MSK)
-    night, _ = harvest.allowed(now)
-    if night and "--force" not in sys.argv:
-        print("Пропуск: неактивные часы — сейчас работает ночной сборщик")
+    state = load("day_state.json", None)
+    if not isinstance(state, dict):
+        sys.exit("Missing or invalid day_state.json")
+    if "--force" not in sys.argv and not day_clock.due(now, CFG, state):
+        print("Skipped: outside daytime window or previous run started less than 25 minutes ago")
         return
+    state["day_started"] = int(now.timestamp())
     if not KEY:
         sys.exit("Нет ключа CSFLOAT_API_KEY")
     deal = load("deal.json", None)
     if not deal:
         sys.exit("Нет deal.json (его отправляет «python skins.py push»)")
-    state = load("day_state.json", {})
     pat = load("pat_db.json.gz", {})
     t0 = time.time()
 
