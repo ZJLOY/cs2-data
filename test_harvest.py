@@ -9,6 +9,21 @@ from cf_trial import has_wear, history_priority
 
 
 class HarvestTest(unittest.TestCase):
+    def test_demand_priority_and_souvenir_exclusion(self):
+        from cfround import wanted_names
+        now = 1800000000
+        names = ["slow", "medium", "fast", "Souvenir A (Factory New)"]
+        rows = [[now - i, 10, i / 1000, i] for i in range(220)]
+        data = {"sales": dict(zip(names, [rows[:30], rows[:50], rows, rows])),
+                "fetched": dict.fromkeys(names, now - 90000)}
+        self.assertEqual(["fast", "medium", "slow"], harvest.history_due(data, dict.fromkeys(names, 6), now))
+        self.assertFalse(has_wear(names[-1]))
+        self.assertFalse(wanted_names({"filters": {"min_price": 1, "max_price": 100, "min_volume_30d": 30}},
+                                      {names[-1]: {"m7": 20, "v30": 1000}}))
+        data["fetched"]["fast"] = now
+        self.assertNotIn("fast", harvest.history_due(data, dict.fromkeys(names, 6), now))
+
+
     def test_paired_window_trial_requires_two_responses_and_deduplicates(self):
         from cf_trial import paired_targets
         from day import record_window_trial, window_summary

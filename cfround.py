@@ -42,6 +42,8 @@ def wanted_names(cfg, sp_raw):
     flt = cfg["filters"]
     out = set()
     for n, r in sp_raw.items():
+        if n.startswith("Souvenir "):
+            continue
         p = r.get("m7") or r.get("min_price")
         if (r.get("v30") or 0) >= flt["min_volume_30d"] and p and flt["min_price"] <= p <= flt["max_price"]:
             out.add(n)
@@ -64,6 +66,8 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
     Возвращает (лоты {название: [(цена, float, номер, наклейки, id, ссылка)]}, info как у sources.csfloat_lots).
     """
     n_cf = int(cfg.get("csfloat_lots_items", 70) or 0)
+    wanted = {n for n in wanted if not n.startswith("Souvenir ")}
+    pat_names = {n for n in pat_names if not n.startswith("Souvenir ")}
     by_vol = lambda n: -(v30.get(n) or 0)
     ranked = sorted((n for n in wanted if cbase(n)), key=by_vol)
     n_core = min(n_cf, int(cfg.get("csfloat_lots_core", 20)))

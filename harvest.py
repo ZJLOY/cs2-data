@@ -197,6 +197,8 @@ def hunt(items, idx, max_requests, *, in_window=None):
                 it = x.get("item") or {}
                 if x.get("state", "listed") != "listed" or not x.get("price"):
                     continue
+                if (it.get("market_hash_name") or "").startswith("Souvenir "):
+                    continue
                 pred = (x.get("reference") or {}).get("predicted_price")
                 lots.append([it.get("market_hash_name"), x["price"] / 100, it.get("float_value"), it.get("paint_seed"),
                              str(x.get("id")), it.get("inspect_link") or "", x.get("created_at"),
@@ -281,6 +283,8 @@ def history_due(data, intervals, now, *, early=False):
     sales = data.get("sales", {})
     queue = []
     for name, hours in intervals.items():
+        if name.startswith("Souvenir "):
+            continue
         span = windows.get(name)
         if span is None:
             # Пока нового ответа нет, оценим частоту по последним продажам из архива.
@@ -289,7 +293,11 @@ def history_due(data, intervals, now, *, early=False):
         interval = max(3600, min(72 * 3600, span * 0.65)) if span else hours * 3600
         due_at = fetched.get(name, 0) + interval if name in fetched else 0
         if due_at <= now or (early and due_at <= now + interval / 4):
-            queue.append((due_at, name))
+            # Shift ordering only. Never fetch before eligibility or delay a title indefinitely.
+            copies = {(r[2], r[3]) for r in sales.get(name, ()) if len(r) >= 4
+                      and now - 30 * 86400 <= r[0] <= now and r[2] is not None}
+            boost = 7200 if len(copies) >= 200 else 3600 if len(copies) >= 50 else 0
+            queue.append((due_at - boost if due_at else 0, name))
     return [name for _, name in sorted(queue)]
 
 
@@ -300,7 +308,7 @@ def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_re
     done, got, left = 0, 0, None
     retry_after = data.setdefault("retry_after", {})
     windows = data.setdefault("history_windows", {})
-    ready = (n for n in dict.fromkeys(names) if retry_after.get(n, 0) <= t_now)
+    ready = (n for n in dict.fromkeys(names) if not n.startswith("Souvenir ") and retry_after.get(n, 0) <= t_now)
     for attempt, n in enumerate(ready):
         if (time.time() >= deadline or (in_window is not None and not in_window())
                 or (left is not None and left <= CFG["reserve"])

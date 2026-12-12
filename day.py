@@ -283,6 +283,7 @@ def main():
         print("  Market.CSGO: не удалось:", str(e)[:100])
     data = harvest.load_sales()
     sp = sources.market_snapshot(mk.get("marketcsgo", {}), data.get("sales", {}))
+    sp = {n: row for n, row in sp.items() if not n.startswith("Souvenir ")}
     lis_lots, mc_lots = {}, {}
     markets = deal.get("deal_markets") or ["Lis-Skins"]
     bases = set(pat.get("db") or {}) | set(forky.CATALOG)
@@ -343,7 +344,7 @@ def main():
         state.setdefault("cf_idx", {}).setdefault(b, di)
     cbase = (lambda ch: lambda n: ch(n, "CSFloat"))(cfround.cheapest_fn(deal, sp, mk))
     wanted = cfround.wanted_names(deal, sp)
-    guide_names = {name for name in sp.keys() | data["sales"].keys() if forky.variant(name)}
+    guide_names = {name for name in sp.keys() | data["sales"].keys() if not name.startswith("Souvenir ") and forky.variant(name)}
     pat_names = {n for n in sp if pattern_base(n) in pat_db} | guide_names
     v30 = {n: r.get("v30") or 0 for n, r in sp.items()}
     base_limit = int(CFG["day_cf_requests"])

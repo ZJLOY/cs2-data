@@ -11,7 +11,7 @@ WEAR_SUFFIXES = ("(Factory New)", "(Minimal Wear)", "(Field-Tested)", "(Well-Wor
 
 
 def has_wear(name):
-    return name.endswith(WEAR_SUFFIXES)
+    return not name.startswith("Souvenir ") and name.endswith(WEAR_SUFFIXES)
 
 
 def csfloat_net_factor(cfg):
@@ -87,6 +87,8 @@ def history_lot_scores(cfg, lots, wanted, market, history, fetched, now, every, 
     older = now - 14 * 86400
     ranked = {}
     for name in sorted(lots.keys() & wanted):
+        if name.startswith("Souvenir "):
+            continue
         if "Doppler" in name or now - fetched.get(name, 0) < every:
             continue
         rare = (rare_seeds or {}).get(name, ())
@@ -136,6 +138,8 @@ def target_jobs(cfg, wanted, patterns, history, asks, now, count, offset, *, ada
     oldest = now - 7 * 86400
     targets = []
     for name in sorted(wanted & history.keys()):
+        if name.startswith("Souvenir "):
+            continue
         ask = (asks.get(name) or {}).get("float_ask")
         if not ask or "Doppler" in name:
             continue

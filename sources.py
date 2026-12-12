@@ -982,12 +982,14 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
                 lid, price = str(x.get("id")), (x.get("price") or 0) / 100
                 if x.get("type", "buy_now") != "buy_now" or x.get("state", "listed") != "listed" or price <= 0:
                     continue
+                n = it.get("market_hash_name") or name
+                if not n or n.startswith("Souvenir "):
+                    continue
                 if tag in trial:
                     trial[tag]["lots"].add(lid)
                 if lid in seen:
                     continue
                 seen.add(lid)
-                n = it.get("market_hash_name") or name
                 if it.get("def_index") is not None and it.get("paint_index"):
                     info["idx"][n] = (it["def_index"], it["paint_index"])  # номера скина — для поиска по паттернам
                 ref = x.get("reference") or {}
