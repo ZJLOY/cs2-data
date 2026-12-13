@@ -920,7 +920,12 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
             if max_requests is not None and info["requests"] >= max_requests:
                 stop = True
                 break
-            if info["left"] is not None and info["left"] <= reserve:
+            floor = reserve(info.get("reset"),time.time()) if callable(reserve) else reserve
+            if callable(reserve) and info["requests"] and info["left"] is None:
+                log("CSFloat: неизвестен остаток запросов, останавливаем проход")
+                stop = True
+                break
+            if info["left"] is not None and info["left"] <= floor:
                 log(f"  CSFloat: лимит запросов почти исчерпан (осталось {info['left']}) — остальное в следующий раз")
                 stop = True
                 break
@@ -935,7 +940,7 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
                                   retries=1 if require_quota else 2, timeout=min(40, remaining_time))
             except RateLimited:
                 log("  CSFloat ограничил запросы — остальное в следующий раз")
-                if require_quota:
+                if require_quota or callable(reserve):
                     info["left"] = None
                 stop = True
                 break
@@ -961,7 +966,7 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
             try:
                 info["left"], info["reset"] = int(h.get("x-ratelimit-remaining")), h.get("x-ratelimit-reset")
             except (TypeError, ValueError):
-                if require_quota:
+                if require_quota or callable(reserve):
                     info["left"] = None
                     stop = True
             try:

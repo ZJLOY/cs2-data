@@ -38,6 +38,17 @@ AUDIT_START = 1797100200  # 12 Dec 2026 21:30 MSK
 AUDIT_END = AUDIT_START + 14 * 86400
 
 
+def pc_reserve(reset, now):
+    """Keep up to six listing calls per ten-minute PC pass, plus the safety floor."""
+    try:
+        seconds = int(reset) - int(now)
+    except (TypeError, ValueError):
+        seconds = 3600
+    if not 0 < seconds <= 3600:
+        seconds = 3600
+    return LISTING_RESERVE + 6 * ((seconds + 599) // 600)
+
+
 def experiment_reserve(ts):
     # Same arm throughout the hour, opposite assignment at the same hour tomorrow.
     if AUDIT_START <= ts < AUDIT_END and (ts//3600 + ts//86400) % 2:
@@ -394,7 +405,7 @@ def main():
             scan["lowest_float"] = 1
             deal = dict(deal, csfloat_scan=scan)
     lots, info = cfround.run(deal, KEY, wanted, pat_names, pat_db, cbase, v30,
-                             rate, state, max_requests=base_limit, reserve=LISTING_RESERVE,
+                             rate, state, max_requests=base_limit, reserve=pc_reserve,
                              history=data["sales"], asks=mk.get("csfloat"))
     lots_ts = int(time.time())
     print(f"  за {time.time() - t:.0f} с")
@@ -462,7 +473,9 @@ def main():
     middle_names.update(n for n,v in external.items() if v["offers"] and 5 <= v["offers"][0][0] < 30)
     print(f"Общая очередь: запросов {external_requests}, обновлено наименований {external_updated}")
     pending = sum(data["fetched"].get(name, 0) < t_now for name in ready)
-    control_budget, _ = bonus_listing_budget(info, left, pending, base_limit, CFG["reserve"], deadline)
+    pc_floor = pc_reserve(info.get("reset"),time.time())
+    reserve = max(reserve,pc_floor)
+    control_budget, _ = bonus_listing_budget(info, left, pending, base_limit, CFG["reserve"], deadline,pc_floor)
     bonus_budget, bonus_reason = bonus_listing_budget(info, left, pending, base_limit, CFG["reserve"], deadline, reserve)
     base_listing_left = info["left"]
     bonus_attempted = bonus_succeeded = 0
@@ -478,7 +491,7 @@ def main():
     audit = {}
     if testing:
         pages = info.get("pages_audit", [])
-        summary = {"ts":audit_ts,"reserve":reserve,"possible":control_budget,"bonus":bonus_succeeded,
+        summary = {"ts":audit_ts,"reserve":reserve,"pc_floor":pc_floor,"arm":experiment_reserve(audit_ts),"possible":control_budget,"bonus":bonus_succeeded,
                    "left":info["left"],"reset":info["reset"],"methods":{}}
         for method in sorted({p["method"] for p in pages}):
             batch = [p for p in pages if p["method"] == method]
@@ -507,7 +520,7 @@ def main():
           f"осталось запросов {left}")
     json.dump({"updated": now.strftime("%Y-%m-%d %H:%M МСК"), "lots": sum(map(len, lots.values())),
                "listing_trial": audit.get("listing_trial"), "cf_requests": total_listings, "cf_base_requests": info["requests"],
-               "cf_base_remaining": base_listing_left, "cf_listing_remaining": info["left"],
+               "pc_listing_reserve": pc_floor, "cf_base_remaining": base_listing_left, "cf_listing_remaining": info["left"],
                "cf_bonus_budget": bonus_budget, "cf_bonus_requests": bonus_attempted,
                "cf_bonus_succeeded": bonus_succeeded, "cf_bonus_reason": bonus_reason,
                "pattern_phase_complete": info["pattern_phase_complete"], "history_pending": pending,

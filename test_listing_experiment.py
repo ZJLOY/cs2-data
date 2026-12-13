@@ -7,6 +7,15 @@ import sources
 
 
 class ListingExperiment(unittest.TestCase):
+    def test_pc_floor(self):
+        for seconds,expected in [(1,16),(600,16),(601,22),(1800,28),(3600,46),(0,46)]:
+            self.assertEqual(day.pc_reserve(str(1000+seconds),1000),expected)
+        self.assertEqual(day.pc_reserve(None,1000),46)
+        with patch.object(sources,"http_get",return_value=(b'{"data":[]}',{
+                "x-ratelimit-remaining":"27","x-ratelimit-reset":str(int(time.time())+1800)})),patch.object(sources.time,"sleep"):
+            _,info=sources.csfloat_lots([("A","lowest_price"),("B","lowest_price")],"fake",reserve=day.pc_reserve)
+            self.assertEqual(info["requests"],1)
+
     def test_assignment(self):
         t = day.AUDIT_START
         self.assertEqual({10,40},{day.experiment_reserve(t),day.experiment_reserve(t+86400)})
