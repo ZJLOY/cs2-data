@@ -130,7 +130,7 @@ def pattern_priority_scores(name, offers, groups, history, now, deal):
 
 
 def priority_sales(lis_lots, cf_lots, pat_db, fetched, now, every, budget, limit=25, *,
-                   mc_lots=None, history=None, deal=None):
+                   mc_lots=None, history=None, deal=None, evidence=None):
     offers = defaultdict(list)
     seeds = {base: {int(seed) for group in groups for seed in group["seeds"]} for base, groups in pat_db.items()}
     for market in (lis_lots, cf_lots, mc_lots or {}):
@@ -146,6 +146,8 @@ def priority_sales(lis_lots, cf_lots, pat_db, fetched, now, every, budget, limit
         scores = pattern_priority_scores(name, offers[name], pat_db[rules.pattern_base(name)],
                                          (history or {}).get(name, ()), now, deal or {})
         best = max(scores, default=())
+        if evidence is not None and best:
+            evidence[name]=best
         return (bool(best), best, -fetched.get(name, 0), -min(row[0] for row in offers[name]), name)
 
     ranked = sorted((rank(n) for n in offers),reverse=True)
@@ -413,12 +415,13 @@ def main():
     data.setdefault("fetched", {})
     t_now, every = int(time.time()), float(CFG.get("day_sales_hours", 6)) * 3600
     budget = (deal.get("patterns_max_price_rub") or 10 ** 9) / rate
+    long_evidence, short_evidence = {}, {}
     pattern_priority = priority_sales({name: lis_lots[name] for name in lis_names & lis_lots.keys()},
                                       lots, pat_db, data["fetched"], t_now, every, budget,
-                                      mc_lots=mc_lots, history=data["sales"], deal=deal, limit=35)
+                                      mc_lots=mc_lots, history=data["sales"], deal=deal, limit=35, evidence=long_evidence)
     short_patterns = set(priority_sales({name:lis_lots[name] for name in lis_names & lis_lots.keys()},
         lots,pat_db,data["fetched"],t_now,every,budget,mc_lots=mc_lots,history=data["sales"],
-        deal={**deal,"pattern_sales_days":180},limit=35))
+        deal={**deal,"pattern_sales_days":180},limit=35,evidence=short_evidence))
     pattern_first = set(pattern_priority)
     pattern_early = sum(t_now-data["fetched"].get(n,0)<every for n in pattern_first)
     trial = state.setdefault("history_trial", [])
@@ -514,7 +517,11 @@ def main():
                                        "tags": info["tags"], "details": info.get("details", {}),
                                        "trial": info.get("trial", {})}})
     promoted=(pattern_first-short_patterns)&attempted
-    pattern_audit=dict(requested=len(pattern_first&attempted),only365=sorted(promoted),
+    assigned = pattern_first & attempted
+    pattern_audit=dict(requested=len(assigned),only365=sorted(promoted),
+                       evidence_only365=sorted(assigned & (long_evidence.keys()-short_evidence.keys())),
+                       evidence_changed=sorted(n for n in assigned if long_evidence.get(n)!=short_evidence.get(n)),
+                       selected180=len(short_patterns),
                        outside_regular=sorted(promoted-set(ordinary)-set(external)-{n for pair in pairs for n in pair}))
     print("Pattern 365 vs 180",pattern_audit)
     extra=harvest.coverage(data,intervals,attempted,left,deadline)
