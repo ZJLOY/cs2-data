@@ -120,7 +120,7 @@ def estimate_float_price(samples, fl, width, min_sales):
     return FloatEstimate(price, prices[(len(prices) - 1) // 3], "median")
 
 
-PRICE_TIERS = ((.50, .50, .15), (5, 1, .10), (15, 2, .10), (30, 3, .07), (60, 3, .05))
+PRICE_TIERS = ((.50, .50, .15), (5, 1, .10), (15, 2, .10), (30, 3, .10), (60, 3, .12))
 
 
 def float_min_buy(cfg):

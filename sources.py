@@ -976,6 +976,8 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
             if not isinstance(listings, list):
                 continue
             page = {"method": tag or ("item_" if name else "") + params.get("sort_by", "unknown"), "ts": int(time.time()), "ids": []}
+            if tag == "float_target" and params.get("min_price") == 500 and params.get("max_price",3000) < 3000:
+                page["method"] = "float_target_5_30"
             info.setdefault("pages_audit", []).append(page)
             if tag in trial:
                 trial[tag]["requests"] += 1

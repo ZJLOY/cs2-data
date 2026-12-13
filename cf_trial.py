@@ -72,7 +72,9 @@ def pending_lots(cfg, name, offers, history, rare, market, now):
             continue
         # A stale sample still needs a fresh sale, even when it already contains three copies.
         depth = min(len(close), minimum - 1)
-        yield (depth, bool(fresh), len(fresh), profit, market.get("v30") or 0), row
+        # Keep distance to confirmation first. Rank the $5–30 band within a depth.
+        rank = (int(5 <= price < 30), len(fresh)) if cfg.get("float_price_tiers") else len(fresh)
+        yield (depth, bool(fresh), rank, profit, market.get("v30") or 0), row
 
 
 def history_lot_scores(cfg, lots, wanted, market, history, fetched, now, every, *,
@@ -193,12 +195,32 @@ def target_jobs(cfg, wanted, patterns, history, asks, now, count, offset, *, ada
         if best:
             targets.append(best)
     targets.sort(key=lambda pair: pair[0], reverse=True)
+    if cfg.get("float_price_tiers") and count >= 2 and not pool_size and not adaptive:
+        return rotate_targets([job for _,job in targets], count, offset)
     # Держим приоритет на верхней части списка и перебираем её между проходами.
     pool = [job for _, job in targets[:pool_size or max(12, count * 4)]]
     if not pool:
         return []
     start = offset % len(pool)
     return (pool[start:] + pool[:start])[:count]
+
+
+def rotate_targets(jobs, count, offset):
+    """Dedicate one slot to the mid-price band, rotating the rest across all prices."""
+    middle = [j for j in jobs if 500 <= j["max_price"] < 3000][:12]
+    chosen = []
+    if middle:
+        chosen.append(dict(middle[(offset // count) % len(middle)], min_price=500))
+    pool = jobs[:max(12, count*4)]
+    if not pool:
+        return []
+    start = offset % len(pool)
+    for job in pool[start:] + pool[:start]:
+        if len(chosen) >= count:
+            break
+        if not any(j["market_hash_name"] == job["market_hash_name"] for j in chosen):
+            chosen.append(job)
+    return chosen
 
 
 def paired_targets(cfg, wanted, patterns, history, asks, now, index):

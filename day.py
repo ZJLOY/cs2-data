@@ -452,6 +452,8 @@ def main():
     external_requests = sum(sample["attempted"] for sample in external.values())
     external_updated = sum(sample["updated"] for sample in external.values())
     state["external_history_latest"] = {"ts": t_now, "names": external}
+    middle_names = {name for name,offers in active.items() if 5 <= offers[0][1][0] < 30}
+    middle_names.update(n for n,v in external.items() if v["offers"] and 5 <= v["offers"][0][0] < 30)
     print(f"Общая очередь: запросов {external_requests}, обновлено наименований {external_updated}")
     pending = sum(data["fetched"].get(name, 0) < t_now for name in ready)
     control_budget, _ = bonus_listing_budget(info, left, pending, base_limit, CFG["reserve"], deadline)
@@ -505,6 +507,8 @@ def main():
                "pattern_phase_complete": info["pattern_phase_complete"], "history_pending": pending,
                "sales_items": done, "queue": max(0, len(due) - done),
                "history_requests": len(attempted), "new_sales": got, "history_remaining": left,
+               "mid_history_queued": len(middle_names), "mid_history_requests": len(middle_names & attempted),
+               "mid_history_updated": sum(data["fetched"].get(n,0)>=t_now for n in middle_names),
                "float_priority": len(float_priority),
                "float_priority_done": sum(data["fetched"].get(n, 0) >= t_now for n in float_priority),
                "nonwear_excluded": len(wanted - wear_wanted - pat_names),
