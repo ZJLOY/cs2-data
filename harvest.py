@@ -9,6 +9,7 @@
   • скины с редкими паттернами (каталог cs2pattern-prices.com), чья обычная копия не дороже patterns_max_usd;
   • ходовые предметы Skinport: от min_volume_30d продаж за 30 дней, цена от min_price до max_price $.
 """
+import sale_audit
 import day_clock
 import gzip
 import json
@@ -241,15 +242,17 @@ def csfloat_sales(name):
     data, h = get_json(url, {"Authorization": KEY} if KEY else None)
     if isinstance(data, dict):
         data = data.get("data") or data.get("sales") or []
-    out, di = [], None
+    out, di = sale_audit.Page(data), None
     for s in data:
         it0 = s.get("item") or {}
         if di is None and it0.get("def_index") is not None and it0.get("paint_index"):
             di = [it0["def_index"], it0["paint_index"]]  # номера скина — для охоты за паттернами
-        price, when = s.get("price"), s.get("sold_at") or s.get("created_at")
+        price, when = s.get("price"), s.get("sold_at")
         if not price or not when:
             continue
-        ts = int(datetime.fromisoformat(str(when).replace("Z", "+00:00")).timestamp()) if not isinstance(when, (int, float)) else int(when)
+        sold = sale_audit.seconds(when)
+        if sold is None:continue
+        ts = int(sold)
         item = s.get("item") or {}
         # сколько в продаже стоили наклейки — чтобы потом отсеять продажи, где цену задают наклейки
         st = sum(((x.get("reference") or {}).get("price") or 0) for x in item.get("stickers") or []) / 100
@@ -295,13 +298,14 @@ def history_due(data, intervals, now, *, early=False):
     return [name for _, name in sorted(queue)]
 
 
-def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_remaining=False, in_window=None):
+def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_remaining=False, in_window=None, protected=()):
     """Скачивает продажи CSFloat по названиям (по порядку), пока есть время и запросы; дописывает в data.
     Возвращает (обновлено предметов, новых продаж, осталось запросов)."""
     fetched, t_now = data.setdefault("fetched", {}), int(time.time())
     done, got, left = 0, 0, None
     retry_after = data.setdefault("retry_after", {})
     windows = data.setdefault("history_windows", {})
+    names, arms = sale_audit.trial(data,names,set(protected),t_now)
     ready = (n for n in dict.fromkeys(names) if not n.startswith("Souvenir ") and retry_after.get(n, 0) <= t_now)
     for attempt, n in enumerate(ready):
         if (time.time() >= deadline or (in_window is not None and not in_window())
@@ -310,15 +314,19 @@ def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_re
             break
         if attempted is not None:
             attempted.add(n)
+        prev = fetched.get(n)
+        arm = arms.get(n, ("other",None))
         try:
             rows, left, di = csfloat_sales(n)
             if di:
                 data.setdefault("idx", {})[pattern_base(n)] = di
         except RateLimited:
+            sale_audit.record(data,n,None,prev,0,arm,time.time())
             print("CSFloat ограничил запросы — остальное в следующий раз")
             break
         except Exception as e:
             print(f"  {n}: {str(e)[:80]}")
+            sale_audit.record(data,n,None,prev,0,arm,time.time())
             retry_after[n] = t_now + 3600
             left = None
             time.sleep(CFG["pause_s"])
@@ -332,7 +340,9 @@ def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_re
                 new.append(row)
                 seen.add(identity)
         data["sales"][n] = sorted(previous + new, key=lambda r: r[0])
-        fetched[n] = t_now
+        received = getattr(rows,"received",time.time())
+        sale_audit.record(data,n,rows,prev,len(new),arm,received)
+        fetched[n] = received
         if len(rows) >= 2:
             timestamps = [row[0] for row in rows]
             span = max(timestamps) - min(timestamps)
@@ -342,6 +352,7 @@ def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_re
         retry_after.pop(n, None)
         done, got = done + 1, got + len(new)
         time.sleep(CFG["pause_s"])
+    print("Sales paired audit",sale_audit.stats(data))
     return done, got, left
 
 
@@ -397,6 +408,9 @@ def main():
     done, got, left = collect_sales(data, due, time.time() + CFG["time_budget_s"], CFG["max_requests"],
                                     attempted=attempted, use_remaining=True, in_window=in_window)
     keep = t_now - CFG["keep_days"] * 86400
+    for journal in data.get("sale_journal",{}).values():
+        journal["events"] = {k:e for k,e in journal["events"].items() if e[2]>=keep}
+        journal["checks"] = [c for c in journal["checks"] if c["received"]>=t_now-30*86400]
     for n in list(data["sales"]):
         data["sales"][n] = [r for r in data["sales"][n] if r[0] >= keep]
         if not data["sales"][n]:

@@ -38,6 +38,11 @@ def pack(folder, outbox):
                "fetched": touched, "sales": {n: archive["sales"].get(n, []) for n in touched},
                "windows": {n: archive.get("history_windows", {}).get(n, 0) for n in touched},
                "idx": archive.get("idx", {}), "cf_idx": state.get("cf_idx", {})}
+    payload["sale_journal"] = {}
+    for n,j in archive.get("sale_journal",{}).items():
+        checks = [c for c in j["checks"] if c["received"]>=started]
+        if checks:
+            payload["sale_journal"][n] = dict(checks=checks,events={k:v for k,v in j["events"].items() if v[2]>=started})
     if night:
         payload["night"] = {name: read(folder / name) for name in NIGHT[:-1] if (folder / name).exists()}
     for key in TRIALS:
@@ -77,6 +82,18 @@ def merge(files, data, now, keep_days=397):
     newer = "night" not in data and incoming["day_started"] > state.get("day_started", 0)
     changed = set()
     added = 0
+    for n,j in data.get("sale_journal",{}).items():
+        target = archive.setdefault("sale_journal",{}).setdefault(n,dict(checks=[],events={}))
+        for key,row in j["events"].items():
+            old = target["events"].get(key)
+            if not old or (bool(row[1]),-row[2])>(bool(old[1]),-old[2]):
+                target["events"][key]=row
+                changed.add(FILES[0])
+        known = {encode(c) for c in target["checks"]}
+        for check in j["checks"]:
+            if encode(check) not in known:
+                target["checks"].append(check)
+                changed.add(FILES[0])
     for name, ts in data["fetched"].items():
         existing = archive["sales"].get(name, [])
         seen = {tuple(r[:4]) for r in existing}

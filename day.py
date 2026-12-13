@@ -459,7 +459,8 @@ def main():
     print(f"Общая очередь Lis-Skins и Market.CSGO: {len(external)} наименований")
     attempted = set()
     done, got, left = harvest.collect_sales(data, due, deadline, int(CFG.get("day_sales_max", 200)),
-                                            attempted=attempted, use_remaining=True)
+                                            attempted=attempted, use_remaining=True,
+                                            protected=set(priority)|set(external)|{n for pair in pairs for n in pair})
     record_history_trial(trial, pairs, before, lots, data, attempted, t_now)
     record_window_trial(window_runs, info, lots, data["sales"], pat_db, deal, t_now)
     for name, sample in external.items():
