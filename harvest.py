@@ -361,7 +361,7 @@ def coverage_order(data, universe, attempted, now):
     """Estimate new rows since last fetch, prioritizing saturated windows and recent gaps."""
     order=[]
     for name in set(universe)-attempted:
-        if name.startswith("Souvenir ") or data.get("retry_after",{}).get(name,0)>now:
+        if not has_wear(name) or data.get("retry_after",{}).get(name,0)>now:
             continue
         last=data["fetched"].get(name)
         age=now-last if last else 30*86400

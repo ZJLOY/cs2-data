@@ -34,15 +34,18 @@ class Coverage(unittest.TestCase):
     def test_spare_history(self):
         import time
         now=time.time()
-        names=["x","y","z","w","a"]
-        data=dict(fetched={n:now-4000 for n in names},sales={},history_windows=dict(x=4000,y=5000,z=6000,w=7000,a=1))
-        used={"a"}
+        names=[n+" (Factory New)" for n in "xyzwa"]
+        data=dict(fetched={n:now-4000 for n in names},sales={},history_windows=dict(zip(names,[4000,5000,6000,7000,1])))
+        used={names[-1]}
+        data["history_windows"]["Case"]=1
+        data["fetched"]["Case"]=now-6000
+        names.append("Case")
         floor=harvest.CFG["reserve"]
         with patch.object(harvest.time,"sleep"),patch.object(harvest,"csfloat_sales",side_effect=[([],floor+1,None),([],floor,None)]) as get:
             for n in (None,floor):
                 self.assertEqual(harvest.coverage(data,names,used,n,now+90)["requests"],0)
             r=harvest.coverage(data,names,used,floor+2,now+90)
-            self.assertEqual([x.args[0] for x in get.call_args_list],["x","y"])
+            self.assertEqual([x.args[0] for x in get.call_args_list],names[:2])
             self.assertEqual(r["remaining"],floor)
             self.assertEqual(r["requests"],2)
-            self.assertEqual(data["sale_journal"]["x"]["checks"][0]["arm"],"coverage")
+            self.assertEqual(data["sale_journal"][names[0]]["checks"][0]["arm"],"coverage")
