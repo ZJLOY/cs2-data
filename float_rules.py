@@ -120,13 +120,34 @@ def estimate_float_price(samples, fl, width, min_sales):
     return FloatEstimate(price, prices[(len(prices) - 1) // 3], "median")
 
 
+PRICE_TIERS = ((.50, .50, .15), (5, 1, .10), (15, 2, .10), (30, 3, .07), (60, 3, .05))
+
+
+def float_min_buy(cfg):
+    if cfg.get("float_price_tiers"):
+        return PRICE_TIERS[0][0]
+    return cfg.get("filters", {}).get("min_price", 1)
+
+
+def float_thresholds(price, cfg):
+    if cfg.get("float_price_tiers"):
+        for lower, usd, roi in reversed(PRICE_TIERS):
+            if price >= lower:
+                return usd, roi
+    return cfg.get("float_confirm_min_usd", 3), cfg.get("float_confirm_min_roi", .10)
+
+
 def float_deal_profit(sell, price, fee, cfg, *, confirmed=True):
     """Прибыль после комиссии и вывода с учётом порогов вкладки Float."""
     if sell is None:
         return None
     profit = sell * (1 - fee) - price
-    min_roi = cfg.get("float_confirm_min_roi", 0.10) if confirmed else 0
-    if round(profit, 2) > cfg.get("float_confirm_min_usd", 3) and profit + 1e-9 >= price * min_roi:
+    if cfg.get("float_price_tiers") and not float_min_buy(cfg) <= price <= cfg.get("filters", {}).get("max_price", 100):
+        return None
+    usd, min_roi = float_thresholds(price, cfg)
+    if not confirmed:
+        min_roi = 0
+    if round(profit, 2) > usd and profit + 1e-9 >= price * min_roi:
         return profit
     return None
 

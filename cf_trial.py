@@ -1,6 +1,5 @@
 """Подбор диапазонов float для проверки недорогих лотов CSFloat."""
 from bisect import bisect_left, bisect_right
-from math import ceil, floor
 from statistics import median, median_low
 
 import float_rules as rules
@@ -55,7 +54,7 @@ def pending_lots(cfg, name, offers, history, rare, market, now):
     limits = cfg["filters"]
     for row in offers:
         price, fl = row[:2]
-        if fl is None or not limits["min_price"] <= price <= limits["max_price"]:
+        if fl is None or not rules.float_min_buy(cfg) <= price <= limits["max_price"]:
             continue
         if len(row) > 2 and str(row[2]).isdigit() and int(row[2]) in rare:
             continue
@@ -80,8 +79,6 @@ def history_lot_scores(cfg, lots, wanted, market, history, fetched, now, every, 
                        near_first=False, rare_seeds=None):
     """По каждому наименованию возвращает подходящие лоты и их приоритет."""
     net = csfloat_net_factor(cfg)
-    min_usd = cfg.get("float_confirm_min_usd", 3)
-    min_roi = cfg.get("float_confirm_min_roi", 0.10)
     min_sales = cfg.get("float_deal_min_sales", 3)
     recent = now - 7 * 86400
     older = now - 14 * 86400
@@ -105,7 +102,7 @@ def history_lot_scores(cfg, lots, wanted, market, history, fetched, now, every, 
                  and (not extra or (extra[0] or 0) <= 0.3 * price)]
         for row in lots[name]:
             price, fl, *details = row
-            if fl is None or not cfg["filters"]["min_price"] <= price <= cfg["filters"]["max_price"]:
+            if fl is None or not rules.float_min_buy(cfg) <= price <= cfg["filters"]["max_price"]:
                 continue
             if details and details[0] in rare:
                 continue
@@ -119,7 +116,7 @@ def history_lot_scores(cfg, lots, wanted, market, history, fetched, now, every, 
             if not reference:
                 continue
             profit = reference * net - price
-            if profit > min_usd and profit >= min_roi * price:
+            if rules.float_deal_profit(reference, price, 1-net, cfg) is not None:
                 depth = bool(close)
                 score = (depth, profit, market.get(name, {}).get("v30") or 0, -fetched.get(name, 0))
                 ranked.setdefault(name, []).append((score, row))
@@ -128,11 +125,27 @@ def history_lot_scores(cfg, lots, wanted, market, history, fetched, now, every, 
     return ranked
 
 
+def buy_cap(sell, net_factor, cfg):
+    """Highest passing cent. Each bracket has its own return requirement."""
+    top = int(cfg["filters"]["max_price"] * 100)
+    starts = [int(lo*100) for lo, _, _ in rules.PRICE_TIERS] if cfg.get("float_price_tiers") else [int(rules.float_min_buy(cfg)*100)]
+    for start in reversed(starts):
+        low, high = start, top
+        while low <= high:
+            mid = (low + high) // 2
+            if rules.float_deal_profit(sell, mid/100, 1-net_factor, cfg) is None:
+                high = mid - 1
+            else:
+                low = mid + 1
+        if high >= start:
+            return high
+        top = min(top, start - 1)
+    return -1
+
+
 def target_jobs(cfg, wanted, patterns, history, asks, now, count, offset, *, adaptive=False, pool_size=None):
     """По одному диапазону с недавними сравнимыми продажами на название."""
     net_factor = csfloat_net_factor(cfg)
-    min_usd = cfg.get("float_confirm_min_usd", 3)
-    min_roi = cfg.get("float_confirm_min_roi", 0.10)
     min_sales = cfg.get("float_deal_min_sales", 3)
     limits = cfg["filters"]
     oldest = now - 7 * 86400
@@ -169,16 +182,14 @@ def target_jobs(cfg, wanted, patterns, history, asks, now, count, offset, *, ada
             if right - left < min_sales:
                 continue
             prices = sorted(price for _, price in ordered[left:right])
-            net = prices[(len(prices) - 1) // 3] * net_factor
-            cap = min(ceil((net - min_usd) * 100) - 1, floor(net * 100 / (1 + min_roi)),
-                      int(limits["max_price"] * 100))
-            if cap < limits["min_price"] * 100:
+            cap = buy_cap(prices[(len(prices) - 1) // 3], net_factor, cfg)
+            if cap < rules.float_min_buy(cfg) * 100:
                 continue
             score = (round(cap / (100 * ask), 6), len(prices), -fl)
             if best is None or score > best[0]:
                 best = (score, {"market_hash_name": name, "sort_by": "lowest_price", "tag": "float_adaptive" if adaptive else "float_target",
                                 "min_float": round(fl - radius, 8), "max_float": round(fl + radius, 8),
-                                "min_price": int(limits["min_price"] * 100), "max_price": cap})
+                                "min_price": int(rules.float_min_buy(cfg) * 100), "max_price": cap})
         if best:
             targets.append(best)
     targets.sort(key=lambda pair: pair[0], reverse=True)

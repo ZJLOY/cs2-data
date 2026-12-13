@@ -8,6 +8,7 @@ ZJLOY/cs2-data (копия этого файла и sources.py; обновляе
 import time
 
 import sources
+from float_rules import float_min_buy
 from cf_trial import paired_targets, target_jobs
 
 DEAL_ALL = {"Skinport", "Buff163", "CSFloat", "Market.CSGO", "Waxpeer", "DMarket", "CS.Money", "Lis-Skins"}
@@ -45,7 +46,7 @@ def wanted_names(cfg, sp_raw):
         if n.startswith("Souvenir "):
             continue
         p = r.get("m7") or r.get("min_price")
-        if (r.get("v30") or 0) >= flt["min_volume_30d"] and p and flt["min_price"] <= p <= flt["max_price"]:
+        if (r.get("v30") or 0) >= flt["min_volume_30d"] and p and float_min_buy(cfg) <= p <= flt["max_price"]:
             out.add(n)
     return out
 
