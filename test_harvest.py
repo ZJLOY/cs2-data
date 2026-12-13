@@ -91,6 +91,9 @@ class HarvestTest(unittest.TestCase):
         rows.append([day, 10, .2, 12])
         self.assertEqual([b], priority_sales(offers, {}, db, {}, day+86400, 3600, 100,
                                              limit=1, history={b: rows}))
+        fetched = {a:day+86400-3700, b:day+86400-3700}
+        self.assertEqual([b],priority_sales(offers,{},db,fetched,day+86400,21600,100,history={b:rows}))
+        self.assertEqual([],priority_sales(offers,{},db,fetched,day+86400-300,21600,100,history={b:rows}))
         rows.append([day+2, 10, .2, 12])
         self.assertEqual([a], priority_sales(offers, {}, db, {}, day+86400, 3600, 100,
                                              limit=1, history={b: rows}))

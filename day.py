@@ -125,7 +125,7 @@ def priority_sales(lis_lots, cf_lots, pat_db, fetched, now, every, budget, limit
     for market in (lis_lots, cf_lots, mc_lots or {}):
         for name, rows in market.items():
             eligible = seeds.get(rules.pattern_base(name))
-            if not eligible or name.startswith("Souvenir ") or now - fetched.get(name, 0) < every:
+            if not eligible or name.startswith("Souvenir ") or now - fetched.get(name, 0) < min(3600,every):
                 continue
             for price, fl, seed, *_ in rows:
                 if fl is not None and str(seed).isdigit() and int(seed) in eligible and 0 < price <= budget:
@@ -137,7 +137,12 @@ def priority_sales(lis_lots, cf_lots, pat_db, fetched, now, every, budget, limit
         best = max(scores, default=())
         return (bool(best), best, -fetched.get(name, 0), -min(row[0] for row in offers[name]), name)
 
-    return sorted(offers, key=rank, reverse=True)[:limit]
+    ranked = sorted((rank(n) for n in offers),reverse=True)
+    # Reserve only a few early checks for a profitable seed missing one sale.
+    due = [r[-1] for r in ranked if now-fetched.get(r[-1],0)>=every]
+    early = [r[-1] for r in ranked if r[0] and r[1][0] and r[1][1]
+             and now-fetched.get(r[-1],0)<every][:min(5,limit)]
+    return (early+due)[:limit]
 
 
 def external_history(deal, books, market, data, seeds, pattern_first, now, every):
@@ -399,8 +404,9 @@ def main():
     budget = (deal.get("patterns_max_price_rub") or 10 ** 9) / rate
     pattern_priority = priority_sales({name: lis_lots[name] for name in lis_names & lis_lots.keys()},
                                       lots, pat_db, data["fetched"], t_now, every, budget,
-                                      mc_lots=mc_lots, history=data["sales"], deal=deal)
+                                      mc_lots=mc_lots, history=data["sales"], deal=deal, limit=35)
     pattern_first = set(pattern_priority)
+    pattern_early = sum(t_now-data["fetched"].get(n,0)<every for n in pattern_first)
     trial = state.setdefault("history_trial", [])
     wear_wanted = {name for name in wanted if has_wear(name)}
     active_skins = {name for name in lots if has_wear(name)}
@@ -507,6 +513,9 @@ def main():
                "pattern_phase_complete": info["pattern_phase_complete"], "history_pending": pending,
                "sales_items": done, "queue": max(0, len(due) - done),
                "history_requests": len(attempted), "new_sales": got, "history_remaining": left,
+               "pattern_priority_count": len(pattern_first), "pattern_priority_early": pattern_early,
+               "pattern_priority_requests": len(pattern_first & attempted),
+               "pattern_priority_updated": sum(data["fetched"].get(n,0)>=t_now for n in pattern_first),
                "mid_history_queued": len(middle_names), "mid_history_requests": len(middle_names & attempted),
                "mid_history_updated": sum(data["fetched"].get(n,0)>=t_now for n in middle_names),
                "float_priority": len(float_priority),
