@@ -715,7 +715,7 @@ def csfloat_sales(name, api_key=None):
     out = []
     for s in data:
         price = s.get("price")
-        ts = _ts(s.get("sold_at") or s.get("created_at"))
+        ts = _ts(s.get("sold_at"))
         if not price or not ts:
             continue
         item = s.get("item") or {}
