@@ -416,6 +416,9 @@ def main():
     pattern_priority = priority_sales({name: lis_lots[name] for name in lis_names & lis_lots.keys()},
                                       lots, pat_db, data["fetched"], t_now, every, budget,
                                       mc_lots=mc_lots, history=data["sales"], deal=deal, limit=35)
+    short_patterns = set(priority_sales({name:lis_lots[name] for name in lis_names & lis_lots.keys()},
+        lots,pat_db,data["fetched"],t_now,every,budget,mc_lots=mc_lots,history=data["sales"],
+        deal={**deal,"pattern_sales_days":180},limit=35))
     pattern_first = set(pattern_priority)
     pattern_early = sum(t_now-data["fetched"].get(n,0)<every for n in pattern_first)
     trial = state.setdefault("history_trial", [])
@@ -436,7 +439,8 @@ def main():
     priority = [n for pair in zip_longest(float_priority[:15], pattern_priority) for n in pair if n is not None]
     priority.extend(float_priority[15:])
     intervals = dict.fromkeys(wear_wanted | pat_names, every / 3600)
-    due = priority + harvest.history_due(data, intervals, t_now, early=True)
+    ordinary = harvest.history_due(data, intervals, t_now, early=True)
+    due = priority + ordinary
     print(f"История CSFloat: в начале очереди редкие лоты — {len(pattern_priority)}, "
           f"лоты с потенциальной прибылью и малой выборкой — {len(float_priority)}")
     deadline = t0 + float(CFG.get("day_time_budget_s", 600))
@@ -509,6 +513,12 @@ def main():
                                        "done": sorted(info["done"]), "idx": info["idx"], "pred": info["pred"],
                                        "tags": info["tags"], "details": info.get("details", {}),
                                        "trial": info.get("trial", {})}})
+    promoted=(pattern_first-short_patterns)&attempted
+    pattern_audit=dict(requested=len(pattern_first&attempted),only365=sorted(promoted),
+                       outside_regular=sorted(promoted-set(ordinary)-set(external)-{n for pair in pairs for n in pair}))
+    print("Pattern 365 vs 180",pattern_audit)
+    extra=harvest.coverage(data,intervals,attempted,left,deadline)
+    done,got,left=done+extra["updated"],got+extra["added"],extra["remaining"]
     save("day_state.json", state)
     data["updated"] = t_now
     save("sales.json.gz", data)
@@ -517,15 +527,15 @@ def main():
     guide_groups = [g for groups in pat["db"].values() for g in groups if g.get("source") == "forky"]
     print(f"Forky: предметов {len(forky.CATALOG)}, групп {len(guide_groups)}, "
           f"групп с продажами CSFloat {sum(bool(g['sales']) for g in guide_groups)}")
-    print(f"Продажи CSFloat: обновлено предметов {done}, новых продаж {got}; в очереди {max(0, len(due) - done)}; "
+    print(f"Продажи CSFloat: обновлено предметов {done}, новых продаж {got}; в очереди {pending}; "
           f"осталось запросов {left}")
     json.dump({"updated": now.strftime("%Y-%m-%d %H:%M МСК"), "lots": sum(map(len, lots.values())),
                "listing_trial": audit.get("listing_trial"), "cf_requests": total_listings, "cf_base_requests": info["requests"],
-               "pc_listing_reserve": pc_floor, "cf_base_remaining": base_listing_left, "cf_listing_remaining": info["left"],
+               "coverage":extra,"pattern_audit":pattern_audit,"pc_listing_reserve": pc_floor, "cf_base_remaining": base_listing_left, "cf_listing_remaining": info["left"],
                "cf_bonus_budget": bonus_budget, "cf_bonus_requests": bonus_attempted,
                "cf_bonus_succeeded": bonus_succeeded, "cf_bonus_reason": bonus_reason,
                "pattern_phase_complete": info["pattern_phase_complete"], "history_pending": pending,
-               "sales_items": done, "queue": max(0, len(due) - done),
+               "sales_items": done, "queue": pending,
                "history_requests": len(attempted), "new_sales": got, "history_remaining": left,
                "pattern_priority_count": len(pattern_first), "pattern_priority_early": pattern_early,
                "pattern_priority_requests": len(pattern_first & attempted),

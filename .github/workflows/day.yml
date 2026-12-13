@@ -4,6 +4,10 @@ name: day
 on:
   workflow_dispatch:
     inputs:
+      history_only:
+        description: "Только дополнительный сбор истории"
+        type: boolean
+        default: false
       force:
         description: "Собрать сейчас, даже в часы ночного сборщика"
         type: boolean
@@ -40,10 +44,16 @@ jobs:
       - name: Скачать прошлые данные
         run: gh release download data -p sales.json.gz -p day_state.json -p pat_db.json.gz
 
-      - run: python day.py ${{ inputs.force && '--force' || '' }}
+      - if: inputs.history_only
+        run: |
+          python -c "import harvest; harvest.only_history()"
+          gh release upload data sales.json.gz --clobber
+
+      - if: ${{ !inputs.history_only }}
+        run: python day.py ${{ inputs.force && '--force' || '' }}
 
       - name: Загрузить данные
-        if: hashFiles('day_status.json') != ''
+        if: inputs.history_only != true && hashFiles('day_status.json') != ''
         run: |
           files=""
           for f in sales.json.gz cf_lots.json day_state.json pat_db.json.gz day_status.json; do [ -f "$f" ] && files="$files $f"; done

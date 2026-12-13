@@ -298,14 +298,14 @@ def history_due(data, intervals, now, *, early=False):
     return [name for _, name in sorted(queue)]
 
 
-def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_remaining=False, in_window=None, protected=()):
+def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_remaining=False, in_window=None, protected=(), bonus=False):
     """Скачивает продажи CSFloat по названиям (по порядку), пока есть время и запросы; дописывает в data.
     Возвращает (обновлено предметов, новых продаж, осталось запросов)."""
     fetched, t_now = data.setdefault("fetched", {}), int(time.time())
     done, got, left = 0, 0, None
     retry_after = data.setdefault("retry_after", {})
     windows = data.setdefault("history_windows", {})
-    names, arms = sale_audit.trial(data,names,set(protected),t_now)
+    names, arms = (names,{}) if bonus else sale_audit.trial(data,names,set(protected),t_now)
     ready = (n for n in dict.fromkeys(names) if not n.startswith("Souvenir ") and retry_after.get(n, 0) <= t_now)
     for attempt, n in enumerate(ready):
         if (time.time() >= deadline or (in_window is not None and not in_window())
@@ -315,12 +315,13 @@ def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_re
         if attempted is not None:
             attempted.add(n)
         prev = fetched.get(n)
-        arm = arms.get(n, ("other",None))
+        arm = ("coverage",None) if bonus else arms.get(n, ("other",None))
         try:
             rows, left, di = csfloat_sales(n)
             if di:
                 data.setdefault("idx", {})[pattern_base(n)] = di
         except RateLimited:
+            left = 0
             sale_audit.record(data,n,None,prev,0,arm,time.time())
             print("CSFloat ограничил запросы — остальное в следующий раз")
             break
@@ -354,6 +355,57 @@ def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_re
         time.sleep(CFG["pause_s"])
     print("Sales paired audit",sale_audit.stats(data))
     return done, got, left
+
+
+def coverage_order(data, universe, attempted, now):
+    """Estimate new rows since last fetch, prioritizing saturated windows and recent gaps."""
+    order=[]
+    for name in set(universe)-attempted:
+        if name.startswith("Souvenir ") or data.get("retry_after",{}).get(name,0)>now:
+            continue
+        last=data["fetched"].get(name)
+        age=now-last if last else 30*86400
+        if age<1800:continue
+        rows=data["sales"].get(name,[])
+        span=data.get("history_windows",{}).get(name)
+        if not span and len(rows)>=40:span=rows[-1][0]-rows[-40][0]
+        if not span and not rows:continue
+        # A burst of near-simultaneous sales should not starve other names.
+        speed=39/max(span,3600) if span else 0
+        recent=sum(r[0]>=now-7*86400 for r in rows[-700:])/(7*86400)
+        expected=age*max(speed,recent)
+        if expected<=0:continue
+        checks=data.get("sale_journal",{}).get(name,{}).get("checks",[])
+        gaps=sum(c.get("gap") is True for c in checks[-3:])
+        order.append((min(40,expected)*(1+.25*gaps),age,name))
+    return [n for _,_,n in sorted(order,reverse=True)]
+
+
+def coverage(data, universe, attempted, left, deadline, in_window=None):
+    info=dict(requests=0,updated=0,added=0,before=left,remaining=left)
+    if (left is None and attempted) or (left is not None and left<=CFG["reserve"]):
+        return info
+    targets=coverage_order(data,universe,attempted,time.time())
+    if left is not None: targets=targets[:left-CFG['reserve']]
+    if not targets:return info
+    used=set()
+    done,got,remain=collect_sales(data,targets,deadline,1,attempted=used,use_remaining=True,
+                                  in_window=in_window,bonus=True)
+    attempted.update(used)
+    info.update(requests=len(used),updated=done,added=got,remaining=remain if used else left)
+    print("Extra history",info,flush=True)
+    return info
+
+
+def only_history():
+    data=load_sales()
+    info=coverage(data,data["sales"],set(),None,time.time()+CFG["day_time_budget_s"])
+    if info["updated"]:
+        data["updated"]=int(time.time())
+        with gzip.open("sales.json.gz","wt",encoding="utf-8") as file:
+            json.dump(data,file,ensure_ascii=False,separators=(",",":"))
+    else:
+        sys.exit("No successful history responses")
 
 
 def previous_success():
@@ -405,8 +457,12 @@ def main():
     due = history_due(data, intervals, t_now, early=True)
     in_window = None if "--force" in sys.argv else lambda: allowed(datetime.now(MSK))[0]
     attempted = set()
-    done, got, left = collect_sales(data, due, time.time() + CFG["time_budget_s"], CFG["max_requests"],
+    deadline = time.time() + CFG["time_budget_s"]
+    done, got, left = collect_sales(data, due, deadline, CFG["max_requests"],
                                     attempted=attempted, use_remaining=True, in_window=in_window)
+    pending = max(0,len(due)-done)
+    extra = coverage(data, intervals, attempted, left, deadline, in_window)
+    done,got,left = done+extra["updated"],got+extra["added"],extra["remaining"]
     keep = t_now - CFG["keep_days"] * 86400
     for journal in data.get("sale_journal",{}).values():
         journal["events"] = {k:e for k,e in journal["events"].items() if e[2]>=keep}
@@ -426,12 +482,12 @@ def main():
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
     total = sum(len(v) for v in data["sales"].values())
     print(f"Обновлено предметов: {done}, новых продаж: {got}; осталось запросов CSFloat: {left}; "
-          f"в очереди: {max(0, len(due) - done)}; всего в базе: {total} продаж по {len(data['sales'])} предметам")
+          f"в очереди: {pending}; всего в базе: {total} продаж по {len(data['sales'])} предметам")
     json.dump({"updated": now.strftime("%Y-%m-%d %H:%M МСК"), "items": len(data["sales"]), "sales": total,
                "last_success_ts": int(time.time()) if done else previous_success(),
                "night_started": int(now.timestamp()), "history_updated": done,
                "history_requests": len(attempted), "new_sales": got, "history_remaining": left,
-               "queue": max(0, len(due) - done)}, open("status.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+               "coverage":extra,"queue": pending}, open("status.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
 
 if __name__ == "__main__":
