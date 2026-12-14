@@ -50,6 +50,7 @@ def audit(order,attempted,active,shared,lots,patterns,before,data,now,deal):
     variants=dict(current=current,dual=variant(lambda n:matches[n][0][0]),
                   multi=variant(lambda n:separated(n,matches[n])))
     stats=Counter()
+    unstable=[]
     gained={}
     for n in attempted & lots.keys():
         if data['fetched'].get(n,0)<now:continue
@@ -66,10 +67,13 @@ def audit(order,attempted,active,shared,lots,patterns,before,data,now,deal):
             stats['outer_drop10']+=a[0]<.9*a[2]
             if a[0]*net>row[0]>=a[1]*net:
                 stats['unstable']+=1
+                if len(unstable)<40:
+                    unstable.append(dict(name=n,lid=str(row[4]),buy=row[0],before=a,after=b))
                 if b:
                     stats['resolved_positive']+=b[1]*net>row[0]
                     stats['resolved_negative']+=b[0]*net<=row[0]
     result['estimates']=dict(stats)
+    result['unstable_examples']=unstable
     for k,names in variants.items():
         count=sum(gained.get(n,0) for n in names)
         result[k]=dict(gained=count,per100=100*count/len(names) if names and lots else None,
