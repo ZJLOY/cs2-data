@@ -64,6 +64,15 @@ def pending_lots(cfg, name, offers, history, rare, market, now):
         fresh = close_prices(week, fl, width)
         close = close_prices(recent, fl, width)
         if len(fresh) >= minimum or (fresh and len(close) >= minimum):
+            if not cfg.get("_queue_recheck"):
+                continue
+            pool = week if len(fresh)>=minimum else recent
+            lo=bisect_left(pool,(fl-width,))
+            hi=bisect_right(pool,(fl+width,float("inf")))
+            z=rules.estimate_float_price(pool[lo:hi],fl,width,minimum)
+            if z and z.price*(1-fee)>price>=z.conservative*(1-fee):
+                rank=(int(5 <= price < 30),len(fresh)) if cfg.get("float_price_tiers") else len(fresh)
+                yield (minimum-1,True,rank,z.price*(1-fee)-price,market.get("v30") or 0,"unstable"), row
             continue
         prices = fresh or close
         reference = median_low(prices) if prices else market.get("m7") or market.get("m30")

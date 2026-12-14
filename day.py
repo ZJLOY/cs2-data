@@ -162,7 +162,25 @@ def priority_sales(lis_lots, cf_lots, pat_db, fetched, now, every, budget, limit
     return (early+due)[:limit]
 
 
-def external_history(deal, books, market, data, seeds, pattern_first, now, every):
+def request_value(name, matches):
+    """Sum up to three positive, non-overlapping checks per history response."""
+    chosen=[]
+    for score,row in sorted(matches,key=lambda item:item[0][3]*(1+item[0][0]),reverse=True):
+        if score[3]<=0:continue
+        f=row[1]
+        width=rules.float_deal_window(name,f,scale=2)
+        if not width or any(abs(f-x)<=width+w for x,w,_ in chosen):continue
+        chosen.append((f,width,score[3]*(1+score[0])))
+        if len(chosen)==3:break
+    return sum(v for _,_,v in chosen)
+
+
+def positive_checks(active):
+    positive={n:[(score,row) for score,row in items if score[3]>0] for n,items in active.items()}
+    return {n:items for n,items in positive.items() if items}
+
+
+def external_history(deal, books, market, data, seeds, pattern_first, now, every, *, checks=None):
     """Select one CSFloat request per title using comparable offers from both marketplaces."""
     offers = {}
     for source, catalog in books.items():
@@ -174,7 +192,9 @@ def external_history(deal, books, market, data, seeds, pattern_first, now, every
                                                       deal.get("float_confirm_min_usd", 3))}
     ranked = history_lot_scores(queue_rules, offers, offers.keys(), market, data["sales"], data["fetched"],
                                now, every, near_first=True, rare_seeds=rare)
-    names = sorted(ranked, key=lambda name: ranked[name][0][0], reverse=True)
+    names = sorted(ranked, key=lambda name: (request_value(name,ranked[name]),ranked[name][0][0]), reverse=True)
+    if checks is not None:
+        checks.update({n:ranked[n] for n in names[:EXTERNAL_HISTORY_LIMIT]})
     return {name: {"offers": [[price, fl, seed, str(lot_id), source]
                               for _, (price, fl, seed, _, lot_id, source) in ranked[name]],
                    "priority": ranked[name][0][0],
@@ -197,12 +217,12 @@ def rank_appraisals(active, predictions, deal):
     return changed
 
 
-def insert_external_history(due, external, patterns, active=None):
+def insert_external_history(due, external, patterns, active=None, *, values=None):
     """Fill ordinary history slots first without moving the rare-pattern slots."""
     scores = {name: sample.get("priority", ()) for name, sample in external.items()}
     for name, matches in (active or {}).items():
         scores[name] = max(scores.get(name, ()), matches[0][0])
-    candidates = sorted(scores, key=scores.get, reverse=True)
+    candidates = sorted(scores, key=lambda n: ((values or {}).get(n,0),scores[n]), reverse=True)
     ordinary = iter(dict.fromkeys([*candidates, *(name for name in due if name not in patterns)]))
     return [name if name in patterns else next(ordinary) for name in due] + list(ordinary)
 
@@ -440,17 +460,24 @@ def main():
     wear_wanted = {name for name in wanted if has_wear(name)}
     active_skins = {name for name in lots if has_wear(name)}
     seeds = {base: {int(seed) for group in groups for seed in group["seeds"]} for base, groups in pat_db.items()}
-    external = external_history(deal, {"Lis-Skins": lis_lots, "Market.CSGO": mc_lots}, sp, data, seeds,
-                               pattern_first, t_now, min(every, 3600))
+    checks = {}
+    external = external_history({**deal,"_queue_recheck":True}, {"Lis-Skins": lis_lots, "Market.CSGO": mc_lots}, sp, data, seeds,
+                               pattern_first, t_now, min(every, 3600),checks=checks)
     del lis_lots, mc_lots
     rare_seeds = {name: seeds[rules.pattern_base(name)] for name in active_skins if rules.pattern_base(name) in seeds}
-    float_rules = {**deal, "float_confirm_min_usd": deal.get("external_float_confirm_min_usd", 2)}
+    float_rules = {**deal, "_queue_recheck":True, "float_confirm_min_usd": deal.get("external_float_confirm_min_usd", 2)}
     active = history_lot_scores(float_rules, lots, active_skins - pattern_first, sp, data["sales"],
                                 data["fetched"], t_now, min(every, 3600), near_first=True,
                                 rare_seeds=rare_seeds)
     capped = rank_appraisals(active, info.get("pred") or {}, deal)
     print(f"Прогноз CSFloat снизил приоритет по прибыли для {capped} лотов")
-    float_priority = sorted(active, key=lambda name: active[name][0][0], reverse=True)
+    positive=positive_checks(active)
+    for n,items in positive.items():
+        checks.setdefault(n,[]).extend(items)
+    values={n:request_value(n,items) for n,items in checks.items()}
+    float_priority = sorted(positive, key=lambda name:(values[name],positive[name][0][0]), reverse=True)
+    unstable={n for n,items in checks.items() if any(score[-1]=="unstable" for score,_ in items)}
+    print("Queue candidates",len(checks),"unstable",len(unstable),"nonpositive only",len(active)-len(positive))
     priority = [n for pair in zip_longest(float_priority[:15], pattern_priority) for n in pair if n is not None]
     priority.extend(float_priority[15:])
     intervals = dict.fromkeys(wear_wanted | pat_names, every / 3600)
@@ -473,7 +500,7 @@ def main():
                  for name in pair if name is not None]
         due = front + due
     due = list(dict.fromkeys(due))
-    due = insert_external_history(due, external, pattern_first, active)
+    due = insert_external_history(due, external, pattern_first, positive, values=values)
     ready = {name for name in due if data.get("retry_after", {}).get(name, 0) <= t_now}
     print(f"Общая очередь Lis-Skins и Market.CSGO: {len(external)} наименований")
     audit_order=[]
@@ -552,6 +579,9 @@ def main():
             {},t_now,0,near_first=True,rare_seeds=rare_seeds)
         rank_appraisals(shared,info.get("pred") or {},deal)
         lab=history_lab.audit(audit_order,attempted,active,shared,lots,pat_db,prior_sales,data,t_now,deal)
+        lab["live_queue"]=dict(nonpositive_removed=len(active)-len(positive),
+            unstable=len(unstable),unstable_requested=len(unstable&attempted),
+            first20=[dict(name=n,value=values.get(n),unstable=n in unstable) for n in audit_order[:20]])
         print("History diagnostics",lab)
     except Exception as exc:
         lab={"status":"error","error":type(exc).__name__}
