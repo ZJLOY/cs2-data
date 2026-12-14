@@ -126,7 +126,7 @@ PRICE_TIERS = ((.50, .50, .15), (5, 1, .10), (15, 2, .10), (30, 3, .10), (60, 3,
 def float_min_buy(cfg):
     if cfg.get("float_price_tiers"):
         return PRICE_TIERS[0][0]
-    return cfg.get("filters", {}).get("min_price", 1)
+    return cfg.get("float_buy_floor", cfg.get("filters", {}).get("min_price", 1))
 
 
 def float_thresholds(price, cfg):
@@ -142,7 +142,7 @@ def float_deal_profit(sell, price, fee, cfg, *, confirmed=True):
     if sell is None:
         return None
     profit = sell * (1 - fee) - price
-    if cfg.get("float_price_tiers") and not float_min_buy(cfg) <= price <= cfg.get("filters", {}).get("max_price", 100):
+    if (cfg.get("float_price_tiers") or "float_buy_floor" in cfg) and not float_min_buy(cfg) <= price <= cfg.get("filters", {}).get("max_price", 100):
         return None
     usd, min_roi = float_thresholds(price, cfg)
     if not confirmed:
