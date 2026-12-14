@@ -298,7 +298,7 @@ def history_due(data, intervals, now, *, early=False):
     return [name for _, name in sorted(queue)]
 
 
-def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_remaining=False, in_window=None, protected=(), bonus=False):
+def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_remaining=False, in_window=None, protected=(), bonus=False, audit_order=None):
     """Скачивает продажи CSFloat по названиям (по порядку), пока есть время и запросы; дописывает в data.
     Возвращает (обновлено предметов, новых продаж, осталось запросов)."""
     fetched, t_now = data.setdefault("fetched", {}), int(time.time())
@@ -314,6 +314,7 @@ def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_re
             break
         if attempted is not None:
             attempted.add(n)
+        if audit_order is not None:audit_order.append(n)
         prev = fetched.get(n)
         arm = ("coverage",None) if bonus else arms.get(n, ("other",None))
         try:

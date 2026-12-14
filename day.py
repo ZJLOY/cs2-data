@@ -101,19 +101,23 @@ def pattern_priority_scores(name, offers, groups, history, now, deal):
                 by_seed[sale[0]].setdefault(key, set()).add(identity)
     history = [r for r in history if len(r) < 5 or (r[4] or 0) <= .3 * r[1]]
     ordinary = rules.plain_sale_rows(name, history, {rules.pattern_base(name): groups})
+    exact = defaultdict(set)
     for ts, price, fl, seed, *_ in history:
         if seed in counts and seed not in catalog_only and fl is not None and start <= ts <= now:
             key = (ts // 86400 * 86400, round(fl, 7), round(price, 2))
             by_seed[seed].setdefault(key, set()).add(str(ts))
+            exact[seed,key].add(ts)
     net = cf_trial.csfloat_net_factor(deal)
     for seed, events in by_seed.items():
         evidence = []
         for (day, fl, price), ids in events.items():
-            prices = [r[1] for r in ordinary if day - 30 * 86400 <= r[0] < day
-                      and r[2] is not None and abs(r[2] - fl) <= window and r[1] > 0]
-            if len(prices) >= 3:
-                copies = max(1, sum(len(i) >= 15 for i in ids), sum(len(i) == 10 for i in ids))
-                evidence.extend([(day, fl, price, price / median(prices))] * copies)
+            copies = max(1, sum(len(i) >= 15 for i in ids), sum(len(i) == 10 for i in ids))
+            times = sorted(exact[seed,(day,fl,price)]) if deal.get("_audit_exact") else []
+            for cutoff in times + [day]*max(0,copies-len(times)):
+                prices = [r[1] for r in ordinary if cutoff - 30 * 86400 <= r[0] < cutoff
+                          and r[2] is not None and abs(r[2] - fl) <= window and r[1] > 0]
+                if len(prices) >= 3:
+                    evidence.append((cutoff, fl, price, price / median(prices)))
         for buy, value, number in offers:
             if number != seed:
                 continue
@@ -422,6 +426,14 @@ def main():
     short_patterns = set(priority_sales({name:lis_lots[name] for name in lis_names & lis_lots.keys()},
         lots,pat_db,data["fetched"],t_now,every,budget,mc_lots=mc_lots,history=data["sales"],
         deal={**deal,"pattern_sales_days":180},limit=35,evidence=short_evidence))
+    exact_order = None
+    precise = {}
+    try:
+        exact_order = priority_sales({name:lis_lots[name] for name in lis_names & lis_lots.keys()},
+            lots,pat_db,data["fetched"],t_now,every,budget,mc_lots=mc_lots,history=data["sales"],
+            deal={**deal,"_audit_exact":True},limit=35,evidence=precise)
+    except Exception as exc:
+        print("Clock audit skipped",type(exc).__name__)
     pattern_first = set(pattern_priority)
     pattern_early = sum(t_now-data["fetched"].get(n,0)<every for n in pattern_first)
     trial = state.setdefault("history_trial", [])
@@ -464,10 +476,12 @@ def main():
     due = insert_external_history(due, external, pattern_first, active)
     ready = {name for name in due if data.get("retry_after", {}).get(name, 0) <= t_now}
     print(f"Общая очередь Lis-Skins и Market.CSGO: {len(external)} наименований")
+    audit_order=[]
+    prior_sales=data["sales"].copy()
     attempted = set()
     done, got, left = harvest.collect_sales(data, due, deadline, int(CFG.get("day_sales_max", 200)),
                                             attempted=attempted, use_remaining=True,
-                                            protected=set(priority)|set(external)|{n for pair in pairs for n in pair})
+                                            audit_order=audit_order,protected=set(priority)|set(external)|{n for pair in pairs for n in pair})
     record_history_trial(trial, pairs, before, lots, data, attempted, t_now)
     record_window_trial(window_runs, info, lots, data["sales"], pat_db, deal, t_now)
     for name, sample in external.items():
@@ -518,12 +532,30 @@ def main():
                                        "trial": info.get("trial", {})}})
     promoted=(pattern_first-short_patterns)&attempted
     assigned = pattern_first & attempted
-    pattern_audit=dict(requested=len(assigned),only365=sorted(promoted),
+    pattern_audit=dict(requested=len(assigned),status="ok" if assigned else "no_input",
+                       lots_available=bool(info["requests"]),selected365=len(pattern_first),
+                       only180=sorted(short_patterns-pattern_first),
+                       selected_only365=sorted(pattern_first-short_patterns),
+                       requested_only365=sorted(promoted),only365=sorted(promoted),
+                       evidence_only180=sorted(short_evidence.keys()-long_evidence.keys()),
+                       clock_added=sorted(set(exact_order)-pattern_first) if exact_order is not None else None,
+                       clock_removed=sorted(pattern_first-set(exact_order)) if exact_order is not None else None,
+                       clock_new_evidence=sorted(precise.keys()-long_evidence.keys()) if exact_order is not None else None,
                        evidence_only365=sorted(assigned & (long_evidence.keys()-short_evidence.keys())),
                        evidence_changed=sorted(n for n in assigned if long_evidence.get(n)!=short_evidence.get(n)),
                        selected180=len(short_patterns),
                        outside_regular=sorted(promoted-set(ordinary)-set(external)-{n for pair in pairs for n in pair}))
     print("Pattern 365 vs 180",pattern_audit)
+    try:
+        import history_lab
+        shared=history_lot_scores(float_rules,lots,active_skins & pattern_first,sp,prior_sales,
+            {},t_now,0,near_first=True,rare_seeds=rare_seeds)
+        rank_appraisals(shared,info.get("pred") or {},deal)
+        lab=history_lab.audit(audit_order,attempted,active,shared,lots,pat_db,prior_sales,data,t_now,deal)
+        print("History diagnostics",lab)
+    except Exception as exc:
+        lab={"status":"error","error":type(exc).__name__}
+    state["queue_audits"]=(state.get("queue_audits",[])+[dict(ts=t_now,patterns=pattern_audit,lab=lab)])[-500:]
     extra=harvest.coverage(data,intervals,attempted,left,deadline)
     done,got,left=done+extra["updated"],got+extra["added"],extra["remaining"]
     save("day_state.json", state)
@@ -538,7 +570,7 @@ def main():
           f"осталось запросов {left}")
     json.dump({"updated": now.strftime("%Y-%m-%d %H:%M МСК"), "lots": sum(map(len, lots.values())),
                "listing_trial": audit.get("listing_trial"), "cf_requests": total_listings, "cf_base_requests": info["requests"],
-               "coverage":extra,"pattern_audit":pattern_audit,"pc_listing_reserve": pc_floor, "cf_base_remaining": base_listing_left, "cf_listing_remaining": info["left"],
+               "history_lab":lab,"coverage":extra,"pattern_audit":pattern_audit,"pc_listing_reserve": pc_floor, "cf_base_remaining": base_listing_left, "cf_listing_remaining": info["left"],
                "cf_bonus_budget": bonus_budget, "cf_bonus_requests": bonus_attempted,
                "cf_bonus_succeeded": bonus_succeeded, "cf_bonus_reason": bonus_reason,
                "pattern_phase_complete": info["pattern_phase_complete"], "history_pending": pending,
