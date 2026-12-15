@@ -25,17 +25,15 @@ from itertools import zip_longest
 import day_clock
 import cfround
 import cf_trial
-from cf_trial import has_wear, history_lot_scores, history_priority
+from cf_trial import has_wear, history_lot_scores
 import forky
 import harvest
 import sources
 from harvest import CFG, KEY, MSK
-from history_trial import TRIAL_ROUNDS, prepare_history_trial, recent_sales, record_history_trial
+from history_trial import recent_sales
 
 EXTERNAL_HISTORY_LIMIT = 10
 LISTING_RESERVE = 10
-AUDIT_START = 1797100200  # 12 Dec 2026 21:30 MSK
-AUDIT_END = AUDIT_START + 14 * 86400
 
 
 def pc_reserve(reset, now):
@@ -47,13 +45,6 @@ def pc_reserve(reset, now):
     if not 0 < seconds <= 3600:
         seconds = 3600
     return LISTING_RESERVE + 6 * ((seconds + 599) // 600)
-
-
-def experiment_reserve(ts):
-    # Same arm throughout the hour, opposite assignment at the same hour tomorrow.
-    if AUDIT_START <= ts < AUDIT_END and (ts//3600 + ts//86400) % 2:
-        return 40
-    return LISTING_RESERVE
 
 
 def load(path, default):
@@ -245,18 +236,19 @@ def bonus_listing_budget(info, history_left, history_pending, baseline, history_
 
 
 def expand_listings(key, lots, info, wanted, patterns, v30, state, budget, deadline, reserve=LISTING_RESERVE):
-    """Spend the surplus on distinct ordinary names, with both reserves still in effect."""
-    eligible = sorted((n for n in wanted - patterns - lots.keys() - info["done"] if has_wear(n)),
+    """Use surplus listing requests for unscanned pattern titles only."""
+    eligible = sorted((n for n in patterns - lots.keys() - info["done"]
+                       if has_wear(n) and not n.startswith("Souvenir ")),
                       key=lambda name: (-(v30.get(name) or 0), name))
-    names, start = cfround._turn(eligible, budget, state, "cf_bonus_rot")
+    names, start = cfround._turn(eligible, budget, state, "cf_pattern_bonus_rot")
     if not names:
         return 0, 0
     bonus, result = sources.csfloat_lots([(name, "lowest_price") for name in names], key,
                                          reserve=reserve, max_requests=budget,
                                          deadline=deadline, require_quota=True)
-    state["cf_bonus_rot"] = (start + result["attempted"]) % len(eligible)
+    state["cf_pattern_bonus_rot"] = (start + result["attempted"]) % len(eligible)
     lots.update(bonus)
-    info.setdefault("pages_audit", []).extend(dict(page,method="bonus_lowest_price")
+    info.setdefault("pages_audit", []).extend(dict(page,method="bonus_pattern")
                                              for page in result.get("pages_audit", ()))
     info.setdefault("created", {}).update(result.get("created", {}))
     info["done"].update(result["done"])
@@ -420,16 +412,6 @@ def main():
     base_limit = int(CFG["day_cf_requests"])
     t = time.time()
     window_runs = state.setdefault("window_trial", [])
-    audit_ts = int(time.time())
-    testing = AUDIT_START <= audit_ts < AUDIT_END
-    reserve = experiment_reserve(audit_ts)
-    if testing:
-        # Keep the paired window test and the total page budget unchanged.
-        scan = dict(deal.get("csfloat_scan", {}))
-        if scan.get("highest_discount", 0) >= 2 and not scan.get("lowest_float"):
-            scan["highest_discount"] -= 1
-            scan["lowest_float"] = 1
-            deal = dict(deal, csfloat_scan=scan)
     lots, info = cfround.run(deal, KEY, wanted, pat_names, pat_db, cbase, v30,
                              rate, state, max_requests=base_limit, reserve=pc_reserve,
                              history=data["sales"], asks=mk.get("csfloat"))
@@ -442,16 +424,16 @@ def main():
     long_evidence, short_evidence = {}, {}
     pattern_priority = priority_sales({name: lis_lots[name] for name in lis_names & lis_lots.keys()},
                                       lots, pat_db, data["fetched"], t_now, every, budget,
-                                      mc_lots=mc_lots, history=data["sales"], deal=deal, limit=35, evidence=long_evidence)
+                                      mc_lots=mc_lots, history=data["sales"], deal=deal, limit=50, evidence=long_evidence)
     short_patterns = set(priority_sales({name:lis_lots[name] for name in lis_names & lis_lots.keys()},
         lots,pat_db,data["fetched"],t_now,every,budget,mc_lots=mc_lots,history=data["sales"],
-        deal={**deal,"pattern_sales_days":180},limit=35,evidence=short_evidence))
+        deal={**deal,"pattern_sales_days":180},limit=50,evidence=short_evidence))
     exact_order = None
     precise = {}
     try:
         exact_order = priority_sales({name:lis_lots[name] for name in lis_names & lis_lots.keys()},
             lots,pat_db,data["fetched"],t_now,every,budget,mc_lots=mc_lots,history=data["sales"],
-            deal={**deal,"_audit_exact":True},limit=35,evidence=precise)
+            deal={**deal,"_audit_exact":True},limit=50,evidence=precise)
     except Exception as exc:
         print("Clock audit skipped",type(exc).__name__)
     pattern_first = set(pattern_priority)
@@ -486,19 +468,6 @@ def main():
     print(f"История CSFloat: в начале очереди редкие лоты — {len(pattern_priority)}, "
           f"лоты с потенциальной прибылью и малой выборкой — {len(float_priority)}")
     deadline = t0 + float(CFG.get("day_time_budget_s", 600))
-    pairs, before = [], {}
-    if len(trial) < TRIAL_ROUNDS:
-        # У контрольных наименований тоже должна быть категория износа.
-        trial_priority = history_priority({**deal, "float_confirm_min_usd": 2}, lots, wear_wanted - pattern_first,
-                                          sp, data["sales"], data["fetched"], t_now, every)
-        trial_due = sorted((n for n in intervals if has_wear(n) and t_now - data["fetched"].get(n, 0) >= every),
-                           key=lambda n: (data["fetched"].get(n, 0), n not in pat_names,
-                                          -((sp.get(n) or {}).get("v30") or 0), n))
-        pairs, before = prepare_history_trial(trial, pattern_priority, trial_priority, trial_due, lots, data, t_now)
-    if pairs:
-        front = [name for pair in zip_longest(pattern_priority, (n for pair in pairs for n in pair))
-                 for name in pair if name is not None]
-        due = front + due
     due = list(dict.fromkeys(due))
     due = insert_external_history(due, external, pattern_first, positive, values=values)
     ready = {name for name in due if data.get("retry_after", {}).get(name, 0) <= t_now}
@@ -508,9 +477,7 @@ def main():
     attempted = set()
     done, got, left = harvest.collect_sales(data, due, deadline, int(CFG.get("day_sales_max", 200)),
                                             attempted=attempted, use_remaining=True,
-                                            audit_order=audit_order,protected=set(priority)|set(external)|{n for pair in pairs for n in pair})
-    record_history_trial(trial, pairs, before, lots, data, attempted, t_now)
-    record_window_trial(window_runs, info, lots, data["sales"], pat_db, deal, t_now)
+                                            audit_order=audit_order,protected=set(priority)|set(external))
     for name, sample in external.items():
         sample["attempted"] = name in attempted
         sample["updated"] = data["fetched"].get(name, 0) >= t_now
@@ -523,31 +490,20 @@ def main():
     print(f"Общая очередь: запросов {external_requests}, обновлено наименований {external_updated}")
     pending = sum(data["fetched"].get(name, 0) < t_now for name in ready)
     pc_floor = pc_reserve(info.get("reset"),time.time())
-    reserve = max(reserve,pc_floor)
-    control_budget, _ = bonus_listing_budget(info, left, pending, base_limit, CFG["reserve"], deadline,pc_floor)
+    reserve = pc_floor
     bonus_budget, bonus_reason = bonus_listing_budget(info, left, pending, base_limit, CFG["reserve"], deadline, reserve)
     base_listing_left = info["left"]
     bonus_attempted = bonus_succeeded = 0
     if bonus_budget:
         try:
-            bonus_attempted, bonus_succeeded = expand_listings(KEY, lots, info, wanted, pat_names, v30, state,
+            bonus_attempted, bonus_succeeded = expand_listings(KEY, lots, info, wanted, {n for n in pat_names if 0 < (cbase(n) or 0) <= budget}, v30, state,
                                                                bonus_budget, deadline, reserve)
         except Exception as e:
             bonus_reason = f"дополнительный этап прерван: {str(e)[:100]}"
     print(f"Дополнительные лоты CSFloat: бюджет {bonus_budget}, попыток {bonus_attempted}, "
           f"успешных запросов {bonus_succeeded}; {bonus_reason}")
     total_listings = info["requests"] + bonus_attempted
-    audit = {}
-    if testing:
-        pages = info.get("pages_audit", [])
-        summary = {"ts":audit_ts,"reserve":reserve,"pc_floor":pc_floor,"arm":experiment_reserve(audit_ts),"possible":control_budget,"bonus":bonus_succeeded,
-                   "left":info["left"],"reset":info["reset"],"methods":{}}
-        for method in sorted({p["method"] for p in pages}):
-            batch = [p for p in pages if p["method"] == method]
-            summary["methods"][method] = [len(batch),len({i for p in batch for i in p["ids"]})]
-        state.setdefault("listing_trial", []).append(summary)
-        audit = {"listing_trial":summary,"pages_audit":pages,"created":info.get("created",{})}
-        print("J14/J15",json.dumps(summary))
+    audit = {"pages_audit":info.get("pages_audit",[]),"created":info.get("created",{})}
     if info["requests"]:
         save("cf_lots.json", {"ts": lots_ts, "lots": lots,
                               "window_trial": window_summary(window_runs),
@@ -571,7 +527,7 @@ def main():
                        evidence_only365=sorted(assigned & (long_evidence.keys()-short_evidence.keys())),
                        evidence_changed=sorted(n for n in assigned if long_evidence.get(n)!=short_evidence.get(n)),
                        selected180=len(short_patterns),
-                       outside_regular=sorted(promoted-set(ordinary)-set(external)-{n for pair in pairs for n in pair}))
+                       outside_regular=sorted(promoted-set(ordinary)-set(external)))
     print("Pattern 365 vs 180",pattern_audit)
     try:
         import history_lab
@@ -586,7 +542,7 @@ def main():
     except Exception as exc:
         lab={"status":"error","error":type(exc).__name__}
     state["queue_audits"]=(state.get("queue_audits",[])+[dict(ts=t_now,patterns=pattern_audit,lab=lab)])[-500:]
-    extra=harvest.coverage(data,intervals,attempted,left,deadline)
+    extra=harvest.coverage(data,intervals,attempted,left,deadline,patterns=pat_names)
     done,got,left=done+extra["updated"],got+extra["added"],extra["remaining"]
     save("day_state.json", state)
     data["updated"] = t_now
@@ -599,7 +555,7 @@ def main():
     print(f"Продажи CSFloat: обновлено предметов {done}, новых продаж {got}; в очереди {pending}; "
           f"осталось запросов {left}")
     json.dump({"updated": now.strftime("%Y-%m-%d %H:%M МСК"), "lots": sum(map(len, lots.values())),
-               "listing_trial": audit.get("listing_trial"), "cf_requests": total_listings, "cf_base_requests": info["requests"],
+               "pattern_bonus_requests": bonus_attempted, "cf_requests": total_listings, "cf_base_requests": info["requests"],
                "history_lab":lab,"coverage":extra,"pattern_audit":pattern_audit,"pc_listing_reserve": pc_floor, "cf_base_remaining": base_listing_left, "cf_listing_remaining": info["left"],
                "cf_bonus_budget": bonus_budget, "cf_bonus_requests": bonus_attempted,
                "cf_bonus_succeeded": bonus_succeeded, "cf_bonus_reason": bonus_reason,

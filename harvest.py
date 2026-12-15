@@ -298,6 +298,22 @@ def history_due(data, intervals, now, *, early=False):
     return [name for _, name in sorted(queue)]
 
 
+def urgent_order(data, names, protected, now):
+    """Apply the tested urgency ordering in blocks, keeping priority and new names in place."""
+    order=list(dict.fromkeys(names))
+    slots=[i for i,n in enumerate(order) if n not in protected and data["fetched"].get(n)
+           and not n.startswith("Souvenir ") and data.get("retry_after",{}).get(n,0)<=now]
+    def urgency(n):
+        span=data.get("history_windows",{}).get(n) or 86400
+        return (now-data["fetched"][n])/max(1,span)
+    for start in range(0,len(slots),200):
+        block=slots[start:start+200]
+        ranked=sorted((order[i] for i in block),key=urgency,reverse=True)
+        for i,n in zip(block,ranked):
+            order[i]=n
+    return order
+
+
 def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_remaining=False, in_window=None, protected=(), bonus=False, audit_order=None):
     """Скачивает продажи CSFloat по названиям (по порядку), пока есть время и запросы; дописывает в data.
     Возвращает (обновлено предметов, новых продаж, осталось запросов)."""
@@ -305,7 +321,8 @@ def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_re
     done, got, left = 0, 0, None
     retry_after = data.setdefault("retry_after", {})
     windows = data.setdefault("history_windows", {})
-    names, arms = (names,{}) if bonus else sale_audit.trial(data,names,set(protected),t_now)
+    if not bonus:
+        names=urgent_order(data,names,set(protected),t_now)
     ready = (n for n in dict.fromkeys(names) if not n.startswith("Souvenir ") and retry_after.get(n, 0) <= t_now)
     for attempt, n in enumerate(ready):
         if (time.time() >= deadline or (in_window is not None and not in_window())
@@ -316,7 +333,7 @@ def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_re
             attempted.add(n)
         if audit_order is not None:audit_order.append(n)
         prev = fetched.get(n)
-        arm = ("coverage",None) if bonus else arms.get(n, ("other",None))
+        arm = ("coverage",None) if bonus else ("production",None)
         try:
             rows, left, di = csfloat_sales(n)
             if di:
@@ -354,7 +371,6 @@ def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_re
         retry_after.pop(n, None)
         done, got = done + 1, got + len(new)
         time.sleep(CFG["pause_s"])
-    print("Sales paired audit",sale_audit.stats(data))
     return done, got, left
 
 
@@ -382,16 +398,23 @@ def coverage_order(data, universe, attempted, now):
     return [n for _,_,n in sorted(order,reverse=True)]
 
 
-def coverage(data, universe, attempted, left, deadline, in_window=None):
+def coverage(data, universe, attempted, left, deadline, in_window=None, *, patterns=()):
     info=dict(requests=0,updated=0,added=0,before=left,remaining=left)
     if (left is None and attempted) or (left is not None and left<=CFG["reserve"]):
         return info
+    patterns=set(patterns)
     targets=coverage_order(data,universe,attempted,time.time())
+    targets.sort(key=lambda name:name not in patterns)
+    info["pattern_requests"]=0
+    info["pattern_added"]=0
     if left is not None: targets=targets[:left-CFG['reserve']]
     if not targets:return info
+    before={n:len(data["sales"].get(n,())) for n in targets if n in patterns}
     used=set()
     done,got,remain=collect_sales(data,targets,deadline,1,attempted=used,use_remaining=True,
                                   in_window=in_window,bonus=True)
+    info["pattern_requests"]=len(used & patterns)
+    info["pattern_added"]=sum(len(data["sales"].get(n,()))-before[n] for n in used & patterns)
     attempted.update(used)
     info.update(requests=len(used),updated=done,added=got,remaining=remain if used else left)
     print("Extra history",info,flush=True)
@@ -400,7 +423,10 @@ def coverage(data, universe, attempted, left, deadline, in_window=None):
 
 def only_history():
     data=load_sales()
-    info=coverage(data,data["sales"],set(),None,time.time()+CFG["day_time_budget_s"])
+    with gzip.open("pat_db.json.gz","rt",encoding="utf-8") as file:
+        catalog=json.load(file).get("db",{})
+    patterns={n for n in data["sales"] if pattern_base(n) in catalog}
+    info=coverage(data,data["sales"],set(),None,time.time()+CFG["day_time_budget_s"],patterns=patterns)
     if info["updated"]:
         data["updated"]=int(time.time())
         with gzip.open("sales.json.gz","wt",encoding="utf-8") as file:
@@ -462,7 +488,7 @@ def main():
     done, got, left = collect_sales(data, due, deadline, CFG["max_requests"],
                                     attempted=attempted, use_remaining=True, in_window=in_window)
     pending = max(0,len(due)-done)
-    extra = coverage(data, intervals, attempted, left, deadline, in_window)
+    extra = coverage(data, intervals, attempted, left, deadline, in_window, patterns=items["patterns"])
     done,got,left = done+extra["updated"],got+extra["added"],extra["remaining"]
     keep = t_now - CFG["keep_days"] * 86400
     for journal in data.get("sale_journal",{}).values():

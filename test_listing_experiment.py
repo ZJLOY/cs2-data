@@ -16,11 +16,7 @@ class ListingExperiment(unittest.TestCase):
             _,info=sources.csfloat_lots([("A","lowest_price"),("B","lowest_price")],"fake",reserve=day.pc_reserve)
             self.assertEqual(info["requests"],1)
 
-    def test_assignment(self):
-        t = day.AUDIT_START
-        self.assertEqual({10,40},{day.experiment_reserve(t),day.experiment_reserve(t+86400)})
-        self.assertEqual(day.experiment_reserve(t),day.experiment_reserve(t+500))
-        self.assertEqual(day.experiment_reserve(day.AUDIT_END),10)
+    def test_production_reserves(self):
         info = dict(requests=86,left=107,pattern_phase_complete=True)
         for reserve in (10,40):
             self.assertEqual(day.bonus_listing_budget(info,467,0,86,40,time.time()+10,reserve)[0],107-reserve)

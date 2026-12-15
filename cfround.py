@@ -78,9 +78,8 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
     p_budget = (cfg.get("patterns_max_price_rub") or 10 ** 9) / rate
     p_all = sorted((n for n in pat_names if n not in liq and cbase(n) and cbase(n) <= p_budget), key=by_vol)
     pn, p_start = _turn(p_all, int(cfg.get("csfloat_lots_pattern_items", 30)), state, "cf_prot")
-    # самые ходовые — и самые дешёвые лоты, и лоты с самым низким float; остальные по очереди — только самые дешёвые
-    # (один запрос на предмет вместо двух: за проверку проходит вдвое больше скинов; csfloat_rot_low_float: true — оба)
-    both = ("lowest_price", "lowest_float")
+    # Поиск минимального float выключен вместе с экспериментом.
+    both = ("lowest_price", "lowest_float") if cfg.get("csfloat_rot_low_float") else ("lowest_price",)
     rot_sorts = both if cfg.get("csfloat_rot_low_float", False) else ("lowest_price",)
     # при нехватке лимита последние в очереди не успевают: скины с паттернами идут раньше обычных по очереди
     item_jobs = ([(n, s) for n in core for s in both] + [(n, "lowest_price") for n in pn]
@@ -111,11 +110,9 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
             hunt_jobs.append({"def_index": cf_idx[b][0], "paint_index": cf_idx[b][1],
                               "paint_seed": ",".join(map(str, seeds[i:i + ch])),
                               "sort_by": "lowest_price", "max_price": int(p_budget * 100), "tag": "hunt"})
-    # порядок важен при нехватке лимита: сначала свежие лоты и охота, потом поиск по рынку, потом перебор предметов
+    # При нехватке лимита сначала Best Deal, затем новые лоты и редкие номера.
     first = [j for j in scan_jobs if j["sort_by"] == "most_recent"]
-    control = [j for j in scan_jobs if targets and j["sort_by"] == "best_deal"]
-    # Начинаем сравнение с одного целевого запроса и контрольной выдачи: при малом остатке
-    # квоты так успевают поработать оба способа, а страницы Best Deal остаются непрерывными.
+    control = [j for j in scan_jobs if j["sort_by"] == "best_deal"]
     jobs = (targets + control if paired else targets[:1] + control + targets[1:]) + first + hunt_jobs
     jobs += [j for j in scan_jobs if j not in first and j not in control] + item_jobs
     log(f"CSFloat: поиск по рынку ({sum(j['pages'] for j in scan_jobs)} стр.), охота за номерами — {len(hunt_jobs)} запросов "
@@ -136,7 +133,7 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
                                       and not info.get("pattern_hunt_failed", False))
     for n, di in (info.get("idx") or {}).items():
         cf_idx[pattern_base(n)] = list(di)
-    if hunt_bases and info["requests"] > len(first) * 2:
+    if hunt_bases and info["requests"] >= len(targets) + sum(j["pages"] for j in first+control) + len(hunt_jobs):
         state["cf_hunt"] = (h_start + len(hb)) % len(hunt_bases)
     # очередь сдвигаем на столько предметов, сколько успели проверить (при нехватке лимита — продолжим с них же)
     if rest:

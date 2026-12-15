@@ -12,7 +12,7 @@ FILES = ("sales.json.gz", "pat_db.json.gz", "cf_lots.json", "day_status.json", "
 NIGHT = ("items.json", "hunt.json", "status.json")
 BATCH = re.compile(r"pc-([0-9a-f]{64})\.json\.gz")
 TRIALS = ("history_trial", "window_trial")
-CURSORS = ("cf_hunt", "cf_rot", "cf_prot", "cf_target_rot", "cf_bonus_rot", "day_started",
+CURSORS = ("cf_hunt", "cf_rot", "cf_prot", "cf_target_rot", "cf_bonus_rot", "cf_pattern_bonus_rot", "day_started",
            "external_history_latest")
 
 

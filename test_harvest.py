@@ -123,9 +123,9 @@ class HarvestTest(unittest.TestCase):
             result = expand_listings("fake", lots, info, wanted, patterns, {fresh: 20}, {}, 2, time.time() + 30)
         self.assertEqual((1, 1), result)
         self.assertEqual(1, get.call_count)
-        self.assertIn("New+%28Field-Tested%29", get.call_args.args[0])
+        self.assertIn("Rare+%28Field-Tested%29", get.call_args.args[0])
         self.assertEqual(1, get.call_args.kwargs["retries"])
-        self.assertEqual(done | {fresh}, info["done"])
+        self.assertEqual(done | patterns, info["done"])
         self.assertEqual(["Already (Field-Tested)"], list(lots))
 
     def test_external_history_combines_platforms_with_a_ten_title_cap(self):
@@ -209,3 +209,33 @@ class HarvestTest(unittest.TestCase):
                 harvest.collect_sales(data, ["y", "x"], deadline, 1)
             self.assertEqual(data["sales"]["x"], batch)
             self.assertEqual([call.args[0] for call in get.call_args_list], ["y", "x", "x"])
+
+
+class PatternBudgetTests(unittest.TestCase):
+    def test_production_mix(self):
+        import json, cfround
+        from pathlib import Path
+        cfg=json.loads(Path(__file__).with_name('deal.json').read_text(encoding='utf8'))
+        names={str(i)+' (Factory New)' for i in range(60)}
+        patterns={'Rare '+str(i)+' (Factory New)' for i in range(40)}
+        with patch.object(sources,'csfloat_lots',return_value=({},dict(requests=0,left=45,done=set()))) as get:
+            cfround.run(cfg,'test',names,patterns,{},lambda n:3,{},85,{},log=lambda msg:None)
+        jobs=get.call_args.args[0]
+        self.assertEqual((jobs[0]['sort_by'],jobs[0]['pages']),('best_deal',5))
+        self.assertEqual(sum(isinstance(j,tuple) and j[0] in patterns for j in jobs),23)
+        self.assertEqual(sum(j['pages'] if isinstance(j,dict) else 1 for j in jobs),76)
+        self.assertFalse(any(isinstance(j,tuple) and j[1]=='lowest_float' for j in jobs))
+
+    def test_protected_slots(self):
+        data=dict(fetched=dict.fromkeys('abcd',100),history_windows={'a':50,'c':10,'d':20})
+        self.assertEqual(harvest.urgent_order(data,'abcdn',{'b'},200),list('cbdan'))
+
+    def test_pattern_coverage_first(self):
+        now=time.time()
+        names=['Ordinary (Factory New)','Rare (Factory New)']
+        data=dict(fetched=dict.fromkeys(names,now-6000),sales={},history_windows=dict(zip(names,[200,30000])))
+        floor=harvest.CFG['reserve']
+        with patch.object(harvest.time,'sleep'),patch.object(harvest,'csfloat_sales',return_value=([(now,5,.02,11)],floor,None)) as get:
+            out=harvest.coverage(data,names,set(),floor+1,now+90,patterns={names[1]})
+        self.assertEqual(get.call_args.args[0],names[1])
+        self.assertEqual((out['requests'],out['pattern_requests'],out['pattern_added']),(1,1,1))

@@ -16,11 +16,11 @@
  "rub_markup": 0.021,
  "csfloat_lots_items": 40,
  "csfloat_lots_core": 7,
- "csfloat_lots_pattern_items": 15,
+ "csfloat_lots_pattern_items": 23,
  "csfloat_scan": {
   "most_recent": 6,
   "best_deal": 5,
-  "highest_discount": 3,
+  "highest_discount": 2,
   "lowest_float": 0
  },
  "csfloat_scan_min_usd": 0.5,
@@ -29,7 +29,7 @@
  "csfloat_rot_low_float": false,
  "csfloat_hunt_max_tier": 2,
  "csfloat_hunt_chunk": 40,
- "csfloat_target_pages": 2,
+ "csfloat_target_pages": 0,
  "float_price_tiers": false,
  "float_buy_floor": 0.5,
  "float_confirm_min_usd": 3,
