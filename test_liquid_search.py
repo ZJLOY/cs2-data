@@ -24,8 +24,18 @@ class TestLiquidSearch(unittest.TestCase):
         self.assertEqual(job['min_float'],.15)
         self.assertEqual(job['max_price'],3521)
         self.assertEqual(job['sort_by'],'lowest_price')
+        self.rows = self.rows[:80]
+        self.assertTrue(self.pick())
         self.rows.pop()
         self.assertFalse(self.pick())
+
+    def test_neo_noir(self):
+        values = [47.5,50.07,56.28,57.58,60,54,59,59.33,61.1,61.23]
+        rows = [(self.now-1-i*86400,p) for i,p in enumerate(values[:5])]
+        rows += [(self.now-(8+i)*86400,p) for i,p in enumerate(values[5:])]
+        self.assertEqual(trial.demand_price(rows,self.now),56.28)
+        self.assertIsNone(trial.demand_price(rows[1:],self.now))
+        self.assertEqual(trial.demand_price(rows+[(rows[4][0],44)],self.now),50.07)
 
     def test_batched_sales_and_day(self):
         for row in self.rows:row[0]=self.now-1

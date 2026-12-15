@@ -245,6 +245,22 @@ def paired_targets(cfg, wanted, patterns, history, asks, now, index):
 # Interleave the three methods so partial runs still see all three.
 LIQUID_CYCLE = "TRTRBRTRTRBRTRTRBRTR"
 LIQUID_POOL_SIZE = 317
+MIN_COPIES = 80
+
+
+def demand_price(close, now):
+    """Input is already deduplicated by physical copy within the inner window."""
+    batches = {}
+    for ts, price, *_ in close:
+        if now-14*86400 <= ts < now:
+            batches[ts] = min(price, batches.get(ts, price))
+    week = {ts:p for ts,p in batches.items() if ts >= now-7*86400}
+    if len(week) < 5:
+        return None
+    robust = median_low(sorted(batches.values())[:-1])
+    top_day = (max(week, key=week.get)+10800)//86400
+    other = max((p for t,p in week.items() if (t+10800)//86400 != top_day), default=0)
+    return min(robust, sorted(week.values())[-3], other) or None
 WEAR_LIMITS = dict(zip(WEAR_SUFFIXES, ((0,.07),(.07,.15),(.15,.38),(.38,.45),(.45,1))))
 
 
@@ -261,29 +277,31 @@ def liquid_targets(cfg, wanted, patterns, history, asks, now, count, offset):
             r[:4] for r in history[name] if now-28*day <= r[0] < now and r[1] > 0
             and r[2] is not None and str(r[3]).isdigit()
             and (len(r)<5 or (r[4] or 0)<=.3*r[1])], patterns))
-        if len(rows)<200:
+        if len(rows)<MIN_COPIES:
             continue
         recent = sorted((x,t,p) for t,p,x,_ in rows if t>=now-7*day)
         if len(recent)<5:
             continue
-        floats = [r[0] for r in recent]
+        fortnight = sorted((x,t,p) for t,p,x,_ in rows if t>=now-14*day)
+        floats = [r[0] for r in fortnight]
         ask = (asks.get(name) or {}).get("float_ask") or median_low([r[2] for r in recent])
         best = None
         low,high = next(bounds for suffix,bounds in WEAR_LIMITS.items() if name.endswith(suffix))
-        for f in dict.fromkeys(floats):
+        for f in dict.fromkeys(x for x,_,_ in recent):
             width = rules.float_deal_window(name,f,scale=cfg.get("float_deal_width_scale",2))
             if not width:
                 continue
             lo,hi = max(low,round(f-width/2,8)),min(high,round(f+width/2,8))
             if lo>=hi:
                 continue
-            batches = {}
-            for _,t,p in recent[bisect_left(floats,lo):bisect_right(floats,hi)]:
-                batches[t] = min(p,batches.get(t,p))
-            if len(batches)<5:
+            close = [(t,p) for _,t,p in fortnight[bisect_left(floats,lo):bisect_right(floats,hi)]]
+            sell = demand_price(close, now)
+            if sell is None:
                 continue
-            prices = sorted(batches.values())
-            sell = min(prices[-5],prices[(len(prices)-2)//2])
+            batches = {}
+            for t,p in close:
+                if t>=now-7*day:
+                    batches[t] = min(p,batches.get(t,p))
             hits = [t for t,p in batches.items() if p>=sell]
             days = len({(t+10800)//day for t in hits})
             if days<2:

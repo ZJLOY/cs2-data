@@ -33,9 +33,9 @@
  "csfloat_target_pages": 0,
  "float_price_tiers": false,
  "float_buy_floor": 0.5,
- "float_confirm_min_usd": 3,
- "external_float_confirm_min_usd": 3,
- "float_confirm_min_roi": 0.05,
+ "float_confirm_min_usd": 2.4,
+ "external_float_confirm_min_usd": 2.4,
+ "float_confirm_min_roi": 0.048,
  "float_deal_min_sales": 3,
  "float_confirm_min_sales": 5,
  "fees": {
