@@ -314,7 +314,7 @@ def urgent_order(data, names, protected, now):
     return order
 
 
-def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_remaining=False, in_window=None, protected=(), bonus=False, audit_order=None):
+def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_remaining=False, in_window=None, protected=(), bonus=False, audit_order=None, liquidity=None):
     """Скачивает продажи CSFloat по названиям (по порядку), пока есть время и запросы; дописывает в data.
     Возвращает (обновлено предметов, новых продаж, осталось запросов)."""
     fetched, t_now = data.setdefault("fetched", {}), int(time.time())
@@ -324,6 +324,9 @@ def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_re
     if not bonus:
         names=urgent_order(data,names,set(protected),t_now)
     ready = (n for n in dict.fromkeys(names) if not n.startswith("Souvenir ") and retry_after.get(n, 0) <= t_now)
+    if liquidity is not None:
+        import liquidity_queue
+        ready = liquidity_queue.mix(list(ready), data["sales"], now=t_now, **liquidity)
     for attempt, n in enumerate(ready):
         if (time.time() >= deadline or (in_window is not None and not in_window())
                 or (left is not None and left <= CFG["reserve"])
@@ -486,7 +489,8 @@ def main():
     attempted = set()
     deadline = time.time() + CFG["time_budget_s"]
     done, got, left = collect_sales(data, due, deadline, CFG["max_requests"],
-                                    attempted=attempted, use_remaining=True, in_window=in_window)
+                                    attempted=attempted, use_remaining=True, in_window=in_window,
+                                    liquidity=dict(patterns={},reserved=set(items["patterns"]),checks={},labels={}))
     pending = max(0,len(due)-done)
     extra = coverage(data, intervals, attempted, left, deadline, in_window, patterns=items["patterns"])
     done,got,left = done+extra["updated"],got+extra["added"],extra["remaining"]

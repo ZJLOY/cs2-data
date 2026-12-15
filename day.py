@@ -473,11 +473,14 @@ def main():
     ready = {name for name in due if data.get("retry_after", {}).get(name, 0) <= t_now}
     print(f"Общая очередь Lis-Skins и Market.CSGO: {len(external)} наименований")
     audit_order=[]
+    liquidity_labels={}
     prior_sales=data["sales"].copy()
     attempted = set()
     done, got, left = harvest.collect_sales(data, due, deadline, int(CFG.get("day_sales_max", 200)),
                                             attempted=attempted, use_remaining=True,
-                                            audit_order=audit_order,protected=set(priority)|set(external))
+                                            audit_order=audit_order,protected=set(priority)|set(external),
+                                            liquidity=dict(patterns=pat_db,reserved=pattern_first,
+                                                           checks=checks,labels=liquidity_labels))
     for name, sample in external.items():
         sample["attempted"] = name in attempted
         sample["updated"] = data["fetched"].get(name, 0) >= t_now
@@ -535,6 +538,7 @@ def main():
             {},t_now,0,near_first=True,rare_seeds=rare_seeds)
         rank_appraisals(shared,info.get("pred") or {},deal)
         lab=history_lab.audit(audit_order,attempted,active,shared,lots,pat_db,prior_sales,data,t_now,deal)
+        lab["liquidity_requests"] = dict(Counter(liquidity_labels[n] for n in attempted if n in liquidity_labels))
         lab["live_queue"]=dict(nonpositive_removed=len(active)-len(positive),
             unstable=len(unstable),unstable_requested=len(unstable&attempted),
             first20=[dict(name=n,value=values.get(n),unstable=n in unstable) for n in audit_order[:20]])
