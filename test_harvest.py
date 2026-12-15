@@ -221,9 +221,12 @@ class PatternBudgetTests(unittest.TestCase):
         with patch.object(sources,'csfloat_lots',return_value=({},dict(requests=0,left=45,done=set()))) as get:
             cfround.run(cfg,'test',names,patterns,{},lambda n:3,{},85,{},log=lambda msg:None)
         jobs=get.call_args.args[0]
-        self.assertEqual((jobs[0]['sort_by'],jobs[0]['pages']),('best_deal',5))
+        # No history in this fixture: missing targets fall back to Best Deal.
+        self.assertTrue(cfg['csfloat_liquid_search'])
+        self.assertEqual([j['sort_by'] for j in jobs[:3]],['best_deal','most_recent','best_deal'])
+        self.assertTrue(all(isinstance(j,tuple) for j in jobs[13:36]))
         self.assertEqual(sum(isinstance(j,tuple) and j[0] in patterns for j in jobs),23)
-        self.assertEqual(sum(j['pages'] if isinstance(j,dict) else 1 for j in jobs),76)
+        self.assertEqual(sum(j.get('pages',1) if isinstance(j,dict) else 1 for j in jobs),86)
         self.assertFalse(any(isinstance(j,tuple) and j[1]=='lowest_float' for j in jobs))
 
     def test_protected_slots(self):

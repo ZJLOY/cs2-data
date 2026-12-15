@@ -74,7 +74,7 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
     n_core = min(n_cf, int(cfg.get("csfloat_lots_core", 20)))
     core, rest = ranked[:n_core], ranked[n_core:]
     chunk, c_start = _turn(rest, n_cf - n_core, state, "cf_rot")
-    liq = core + chunk
+    liq = [] if cfg.get("csfloat_liquid_search") else core + chunk
     p_budget = (cfg.get("patterns_max_price_rub") or 10 ** 9) / rate
     p_all = sorted((n for n in pat_names if n not in liq and cbase(n) and cbase(n) <= p_budget), key=by_vol)
     pn, p_start = _turn(p_all, int(cfg.get("csfloat_lots_pattern_items", 30)), state, "cf_prot")
@@ -88,7 +88,8 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
     lo_c = int(float(cfg.get("csfloat_scan_min_usd", 1)) * 100)
     hi_c = int(float(cfg.get("csfloat_scan_max_usd") or cfg["filters"].get("max_price", 60)) * 100)
     scan = dict(cfg.get("csfloat_scan", {"most_recent": 2, "best_deal": 3, "highest_discount": 2, "lowest_float": 2}))
-    count = min(max(0, int(cfg.get("csfloat_target_pages", 0))), max(0, scan.get("best_deal", 0) - 1))
+    liquid = cfg.get("csfloat_liquid_search", False)
+    count = 0 if liquid else min(max(0, int(cfg.get("csfloat_target_pages", 0))), max(0, scan.get("best_deal", 0) - 1))
     offset = int(state.get("cf_target_rot") or 0)
     runs = state.get("window_trial")
     paired = runs is not None and len(runs) < 30 and count == 2
@@ -110,15 +111,38 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
             hunt_jobs.append({"def_index": cf_idx[b][0], "paint_index": cf_idx[b][1],
                               "paint_seed": ",".join(map(str, seeds[i:i + ch])),
                               "sort_by": "lowest_price", "max_price": int(p_budget * 100), "tag": "hunt"})
-    # При нехватке лимита сначала Best Deal, затем новые лоты и редкие номера.
+    # Старый порядок сохранён для конфигураций без целевого поиска.
     first = [j for j in scan_jobs if j["sort_by"] == "most_recent"]
     control = [j for j in scan_jobs if j["sort_by"] == "best_deal"]
-    jobs = (targets + control if paired else targets[:1] + control + targets[1:]) + first + hunt_jobs
-    jobs += [j for j in scan_jobs if j not in first and j not in control] + item_jobs
-    log(f"CSFloat: поиск по рынку ({sum(j['pages'] for j in scan_jobs)} стр.), охота за номерами — {len(hunt_jobs)} запросов "
-        f"(скины с {h_start + 1}-го из {len(hunt_bases)}), лоты по {len(core)} самым ходовым, {len(chunk)} ходовым по очереди "
-        f"(с {c_start + 1}-го из {len(rest)}) и {len(pn)} с паттернами (с {p_start + 1}-го из {len(p_all)})...")
+    if liquid:
+        from cf_trial import liquid_plan
+        # The first 13 ordinary slots precede the reserved pattern searches.
+        budget = max_requests if max_requests is not None else 86
+        hunt_at = min(13,budget)
+        size = max(hunt_at,budget-len(hunt_jobs)-len(pn))
+        phase = int(state.get("cf_scan_phase") or 0)
+        plan = liquid_plan(cfg,wanted,pat_db,history or {},asks or {},int(time.time()),size,offset,phase)
+        targets = [job for job in plan if job["tag"]=="float_target"]
+        jobs = plan[:hunt_at]+hunt_jobs+[(n,"lowest_price") for n in pn]+plan[hunt_at:]
+        core,chunk = [],[]
+        log(f"CSFloat: целевых {len(targets)} из {size}, охота {len(hunt_jobs)}, паттерны {len(pn)}")
+    else:
+        hunt_at = len(targets) + sum(j["pages"] for j in first+control)
+        jobs = (targets + control if paired else targets[:1] + control + targets[1:]) + first + hunt_jobs
+        jobs += [j for j in scan_jobs if j not in first and j not in control] + item_jobs
+        log(f"CSFloat: поиск по рынку ({sum(j['pages'] for j in scan_jobs)} стр.), охота за номерами — {len(hunt_jobs)} запросов "
+            f"(скины с {h_start + 1}-го из {len(hunt_bases)}), лоты по {len(core)} самым ходовым, {len(chunk)} ходовым по очереди "
+            f"(с {c_start + 1}-го из {len(rest)}) и {len(pn)} с паттернами (с {p_start + 1}-го из {len(p_all)})...")
     c_all, info = sources.csfloat_lots(jobs, key, reserve=reserve, log=log, max_requests=max_requests)
+    if liquid:
+        methods = ("float_target","most_recent","best_deal")
+        actual = {m:sum(p["method"]==m for p in info.get("pages_audit",())) for m in methods}
+        state["cf_scan_phase"] = (phase+sum(actual.values()))%20
+        found = {m:len({lid for p in info.get("pages_audit",()) if p["method"]==m for lid in p["ids"]})
+                 for m in methods}
+        info["liquid_scan"] = dict(unique_lots=found, planned={m:sum(j["tag"]==m for j in plan) for m in methods},
+                                   actual=actual)
+        log(f"CSFloat liquid scan {info['liquid_scan']}")
     if paired and targets:
         info["window_jobs"] = targets
     if targets:
@@ -133,10 +157,10 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
                                       and not info.get("pattern_hunt_failed", False))
     for n, di in (info.get("idx") or {}).items():
         cf_idx[pattern_base(n)] = list(di)
-    if hunt_bases and info["requests"] >= len(targets) + sum(j["pages"] for j in first+control) + len(hunt_jobs):
+    if hunt_bases and info["requests"] >= hunt_at + len(hunt_jobs):
         state["cf_hunt"] = (h_start + len(hb)) % len(hunt_bases)
     # очередь сдвигаем на столько предметов, сколько успели проверить (при нехватке лимита — продолжим с них же)
-    if rest:
+    if rest and not liquid:
         state["cf_rot"] = (c_start + sum(n in done for n in chunk)) % len(rest)
     if p_all:
         state["cf_prot"] = (p_start + sum(n in done for n in pn)) % len(p_all)

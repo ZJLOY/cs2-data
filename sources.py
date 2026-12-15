@@ -904,18 +904,25 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
     info["attempted"] = 0
     trial = {arm: {"requests": 0, "lots": set()} for arm in ("best_deal", "float_target", "float_adaptive")}
     stop = False
+    cursors = {}
     queue = list(jobs)
     while queue:
         job = queue.pop(0)
         if stop:
             break
         if isinstance(job, dict):
-            params, pages, tag = {k: v for k, v in job.items() if k not in ("pages", "tag")}, int(job.get("pages", 1)), job.get("tag")
+            params, pages, tag = {k: v for k, v in job.items() if k not in ("resume", "pages", "tag")}, int(job.get("pages", 1)), job.get("tag")
             name = None
         else:
             name, sort = job
             params, pages, tag = {"market_hash_name": name, "sort_by": sort}, 1, None
-        cursor = None
+        # Resume interleaved feeds within this round only. Never refetch page one.
+        feed = tuple(sorted(params.items())) if isinstance(job,dict) and job.get("resume") else None
+        if feed in cursors and not cursors[feed]:
+            continue
+        cursor = cursors.get(feed)
+        if feed:
+            cursors[feed] = None
         for _ in range(pages):
             if max_requests is not None and info["requests"] >= max_requests:
                 stop = True
@@ -1024,6 +1031,8 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
                 out.setdefault(n, []).append(
                     (price, it.get("float_value"), it.get("paint_seed"), st, lid, it.get("inspect_link") or ""))
             cursor = d.get("cursor") if isinstance(d, dict) else None
+            if feed:
+                cursors[feed] = cursor
             time.sleep(0.3)
             if not cursor:
                 break

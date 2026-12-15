@@ -241,3 +241,80 @@ def paired_targets(cfg, wanted, patterns, history, asks, now, index):
             jobs = [fixed, adaptive[0]]
             return jobs[::-1] if index % 2 else jobs
     return []
+
+# Interleave the three methods so partial runs still see all three.
+LIQUID_CYCLE = "TRTBTTRTTRTBTTRTTRBT"
+WEAR_LIMITS = dict(zip(WEAR_SUFFIXES, ((0,.07),(.07,.15),(.15,.38),(.38,.45),(.45,1))))
+
+
+def liquid_targets(cfg, wanted, patterns, history, asks, now, count, offset):
+    """One well-supported interval per market name. Prices in API cents."""
+    day = 86400
+    factor = csfloat_net_factor(cfg)
+    minimum = int(round(100*rules.float_min_buy(cfg)))
+    ranked = []
+    for name in sorted(wanted & history.keys()):
+        if not has_wear(name) or "Doppler" in name:
+            continue
+        rows = rules.latest_float_copies(rules.plain_sale_rows(name, [
+            r[:4] for r in history[name] if now-28*day <= r[0] < now and r[1] > 0
+            and r[2] is not None and str(r[3]).isdigit()
+            and (len(r)<5 or (r[4] or 0)<=.3*r[1])], patterns))
+        if len(rows)<200:
+            continue
+        recent = sorted((x,t,p) for t,p,x,_ in rows if t>=now-7*day)
+        if len(recent)<5:
+            continue
+        floats = [r[0] for r in recent]
+        ask = (asks.get(name) or {}).get("float_ask") or median_low([r[2] for r in recent])
+        best = None
+        low,high = next(bounds for suffix,bounds in WEAR_LIMITS.items() if name.endswith(suffix))
+        for f in dict.fromkeys(floats):
+            width = rules.float_deal_window(name,f,scale=cfg.get("float_deal_width_scale",2))
+            if not width:
+                continue
+            lo,hi = max(low,round(f-width/2,8)),min(high,round(f+width/2,8))
+            if lo>=hi:
+                continue
+            batches = {}
+            for _,t,p in recent[bisect_left(floats,lo):bisect_right(floats,hi)]:
+                batches[t] = min(p,batches.get(t,p))
+            if len(batches)<5:
+                continue
+            prices = sorted(batches.values())
+            sell = min(prices[-5],prices[(len(prices)-2)//2])
+            hits = [t for t,p in batches.items() if p>=sell]
+            days = len({(t+10800)//day for t in hits})
+            if days<2:
+                continue
+            cap = buy_cap(sell,factor,cfg)
+            if cap<minimum:
+                continue
+            score = (round(cap/(ask*100),4),days,len(hits),-f)
+            if best is None or score>best[0]:
+                best = (score,dict(market_hash_name=name,sort_by="lowest_price",tag="float_target",
+                                   min_float=lo,max_float=hi,min_price=minimum,max_price=cap))
+        if best:
+            ranked.append(best)
+    ranked.sort(key=lambda pair:pair[0],reverse=True)
+    pool = [job for _,job in ranked[:max(50,count*4)]]
+    if not pool:
+        return []
+    start = offset%len(pool)
+    return (pool[start:]+pool[:start])[:count]
+
+
+def liquid_plan(cfg, wanted, patterns, history, asks, now, size, offset, phase=0):
+    schedule = [LIQUID_CYCLE[(phase+i)%20] for i in range(size)]
+    targets = iter(liquid_targets(cfg,wanted,patterns,history,asks,now,schedule.count("T"),offset))
+    jobs = []
+    for letter in schedule:
+        target = next(targets,None) if letter=="T" else None
+        if target:
+            jobs.append(target)
+            continue
+        sort = "most_recent" if letter=="R" else "best_deal"
+        jobs.append(dict(sort_by=sort, tag=sort, resume=True,
+                         min_price=int(100*cfg.get("csfloat_scan_min_usd",1)),
+                         max_price=int(100*(cfg.get("csfloat_scan_max_usd") or cfg["filters"]["max_price"]))))
+    return jobs
