@@ -243,7 +243,8 @@ def paired_targets(cfg, wanted, patterns, history, asks, now, index):
     return []
 
 # Interleave the three methods so partial runs still see all three.
-LIQUID_CYCLE = "TRTBTTRTTRTBTTRTTRBT"
+LIQUID_CYCLE = "TRTRBRTRTRBRTRTRBRTR"
+LIQUID_POOL_SIZE = 317
 WEAR_LIMITS = dict(zip(WEAR_SUFFIXES, ((0,.07),(.07,.15),(.15,.38),(.38,.45),(.45,1))))
 
 
@@ -297,7 +298,7 @@ def liquid_targets(cfg, wanted, patterns, history, asks, now, count, offset):
         if best:
             ranked.append(best)
     ranked.sort(key=lambda pair:pair[0],reverse=True)
-    pool = [job for _,job in ranked[:max(50,count*4)]]
+    pool = [job for _,job in ranked[:LIQUID_POOL_SIZE]]
     if not pool:
         return []
     start = offset%len(pool)
