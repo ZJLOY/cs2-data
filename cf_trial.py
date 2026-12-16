@@ -246,6 +246,7 @@ def paired_targets(cfg, wanted, patterns, history, asks, now, index):
 LIQUID_CYCLE = "TRTRBRTRTRBRTRTRBRTR"
 LIQUID_POOL_SIZE = 317
 MIN_COPIES = 80
+WEEK_BATCHES = 3
 
 
 def demand_price(close, now):
@@ -255,7 +256,7 @@ def demand_price(close, now):
         if now-14*86400 <= ts < now:
             batches[ts] = min(price, batches.get(ts, price))
     week = {ts:p for ts,p in batches.items() if ts >= now-7*86400}
-    if len(week) < 5:
+    if len(week) < WEEK_BATCHES:
         return None
     robust = median_low(sorted(batches.values())[:-1])
     top_day = (max(week, key=week.get)+10800)//86400
@@ -280,7 +281,7 @@ def liquid_targets(cfg, wanted, patterns, history, asks, now, count, offset):
         if len(rows)<MIN_COPIES:
             continue
         recent = sorted((x,t,p) for t,p,x,_ in rows if t>=now-7*day)
-        if len(recent)<5:
+        if len(recent) < WEEK_BATCHES:
             continue
         fortnight = sorted((x,t,p) for t,p,x,_ in rows if t>=now-14*day)
         floats = [r[0] for r in fortnight]

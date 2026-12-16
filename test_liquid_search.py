@@ -34,7 +34,8 @@ class TestLiquidSearch(unittest.TestCase):
         rows = [(self.now-1-i*86400,p) for i,p in enumerate(values[:5])]
         rows += [(self.now-(8+i)*86400,p) for i,p in enumerate(values[5:])]
         self.assertEqual(trial.demand_price(rows,self.now),56.28)
-        self.assertIsNone(trial.demand_price(rows[1:],self.now))
+        self.assertIsNotNone(trial.demand_price(rows[2:],self.now))
+        self.assertIsNone(trial.demand_price(rows[3:],self.now))
         self.assertEqual(trial.demand_price(rows+[(rows[4][0],44)],self.now),50.07)
 
     def test_batched_sales_and_day(self):
