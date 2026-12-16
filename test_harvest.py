@@ -9,6 +9,15 @@ from cf_trial import has_wear, history_priority
 
 
 class HarvestTest(unittest.TestCase):
+    def test_seed_yield_needs_three_close_ordinary_sales_for_premium(self):
+        day = 20000 * 86400
+        name = "AK-47 | Redline (Field-Tested)"
+        catalog = {"AK-47 | Redline": [{"seeds": [17]}]}
+        sales = [[day-100*i, 10, .20, i] for i in (1, 2, 3)]
+        sales += [[day+1, 12, .20, 17], [day+2, 50, .33, 17], [day+3, 10, .20, 17]]
+        result = harvest.exact_seed_yield(catalog, {}, {name: sales}, {name})
+        self.assertEqual((3, 2, 1), (result["new_sales"], result["with_benchmark"], result["with_premium"]))
+
     def test_night_hunt_reserves_history_and_rotates(self):
         items = {"targets": {"A": [1], "B": [2], "C": [3]}}
         index = {"A": [1, 1], "B": [1, 2], "C": [1, 3]}

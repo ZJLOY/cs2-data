@@ -11,6 +11,7 @@
 """
 import sale_audit
 import day_clock
+import float_rules
 import gzip
 from pathlib import Path
 import json
@@ -22,6 +23,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from statistics import median
 from cf_trial import has_wear
 
 try:
@@ -415,20 +417,39 @@ def coverage_order(data, universe, attempted, now):
 
 
 def exact_seed_yield(catalog, before, sales, requested):
-    """Measure new sales of catalog seeds whose identity depends on seed alone."""
+    """Measure new seed sales and their supported premium over comparable ordinary copies."""
     seeds = {base: {int(seed) for group in groups if group.get("source") != "forky"
                     for seed in group.get("seeds", ())}
              for base, groups in catalog.items()}
-    requests, added = 0, 0
+    requests, added, comparable, premium = 0, 0, 0, 0
     for name in requested:
         wanted = seeds.get(pattern_base(name))
         if not wanted:
             continue
         requests += 1
         old = {tuple(row[:4]) for row in before.get(name, ()) if row[3] in wanted}
-        added += sum(row[3] in wanted and tuple(row[:4]) not in old for row in sales.get(name, ()))
+        history = sales.get(name, ())
+        fresh = [row for row in history if row[3] in wanted and tuple(row[:4]) not in old]
+        added += len(fresh)
+        width = float_rules.float_window(name)
+        if not width or not fresh:
+            continue
+        ordinary = float_rules.plain_sale_rows(name, [
+            row for row in history if row[1] > 0 and row[2] is not None
+            and str(row[3]).isdigit() and (len(row) < 5 or (row[4] or 0) <= .3*row[1])], catalog)
+        for row in fresh:
+            if row[2] is None or (len(row) >= 5 and (row[4] or 0) > .3*row[1]):
+                continue
+            midnight = int(row[0]) // 86400 * 86400
+            peers = [r[1] for r in ordinary if midnight-30*86400 <= r[0] < midnight
+                     and abs(r[2]-row[2]) <= width]
+            if len(peers) >= 3:
+                comparable += 1
+                premium += row[1] > 1.15 * median(peers)
     return {"requests": requests, "new_sales": added,
-            "sales_per_100": round(100 * added / requests, 2) if requests else None}
+            "sales_per_100": round(100 * added / requests, 2) if requests else None,
+            "with_benchmark": comparable, "with_premium": premium,
+            "premium_sales_per_100": round(100 * premium / requests, 2) if requests else None}
 
 
 def coverage(data, universe, attempted, left, deadline, in_window=None, *, patterns=(), catalog=None):
