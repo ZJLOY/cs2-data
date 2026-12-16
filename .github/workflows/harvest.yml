@@ -101,6 +101,11 @@ jobs:
                   publish(Path(name), remote[name])
           PY
 
+
+      - name: Publish complete collector generation
+        if: hashFiles('status.json') != ''
+        run: python publication.py
+
       - name: Раз в неделю отметиться в репозитории (иначе GitHub отключит расписание)
         run: |
           last=$(git log -1 --format=%ct)

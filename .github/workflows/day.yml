@@ -58,3 +58,7 @@ jobs:
           files=""
           for f in sales.json.gz cf_lots.json day_state.json pat_db.json.gz day_status.json; do [ -f "$f" ] && files="$files $f"; done
           gh release upload data $files --clobber
+
+      - name: Publish complete collector generation
+        if: inputs.history_only || hashFiles('day_status.json') != ''
+        run: python publication.py
