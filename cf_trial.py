@@ -243,7 +243,7 @@ def paired_targets(cfg, wanted, patterns, history, asks, now, index):
     return []
 
 # Interleave the three methods so partial runs still see all three.
-LIQUID_CYCLE = "TRTRBRTRTRBRTRTRBRTR"
+LIQUID_CYCLE = "RRBRT RBRRT RBRRT RBRRT".replace(" ", "")
 LIQUID_POOL_SIZE = 317
 MIN_COPIES = 80
 WEEK_BATCHES = 3
@@ -333,7 +333,7 @@ def liquid_plan(cfg, wanted, patterns, history, asks, now, size, offset, phase=0
         if target:
             jobs.append(target)
             continue
-        sort = "most_recent" if letter=="R" else "best_deal"
+        sort = "best_deal" if letter=="B" else "most_recent"
         jobs.append(dict(sort_by=sort, tag=sort, resume=True,
                          min_price=int(100*cfg.get("csfloat_scan_min_usd",1)),
                          max_price=int(100*(cfg.get("csfloat_scan_max_usd") or cfg["filters"]["max_price"]))))

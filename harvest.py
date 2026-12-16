@@ -12,6 +12,7 @@
 import sale_audit
 import day_clock
 import gzip
+from pathlib import Path
 import json
 import os
 import re
@@ -413,7 +414,24 @@ def coverage_order(data, universe, attempted, now):
     return [n for _,_,n in sorted(order,reverse=True)]
 
 
-def coverage(data, universe, attempted, left, deadline, in_window=None, *, patterns=()):
+def exact_seed_yield(catalog, before, sales, requested):
+    """Measure new sales of catalog seeds whose identity depends on seed alone."""
+    seeds = {base: {int(seed) for group in groups if group.get("source") != "forky"
+                    for seed in group.get("seeds", ())}
+             for base, groups in catalog.items()}
+    requests, added = 0, 0
+    for name in requested:
+        wanted = seeds.get(pattern_base(name))
+        if not wanted:
+            continue
+        requests += 1
+        old = {tuple(row[:4]) for row in before.get(name, ()) if row[3] in wanted}
+        added += sum(row[3] in wanted and tuple(row[:4]) not in old for row in sales.get(name, ()))
+    return {"requests": requests, "new_sales": added,
+            "sales_per_100": round(100 * added / requests, 2) if requests else None}
+
+
+def coverage(data, universe, attempted, left, deadline, in_window=None, *, patterns=(), catalog=None):
     info=dict(requests=0,updated=0,added=0,before=left,remaining=left)
     if (left is None and attempted) or (left is not None and left<=CFG["reserve"]):
         return info
@@ -425,11 +443,14 @@ def coverage(data, universe, attempted, left, deadline, in_window=None, *, patte
     if left is not None: targets=targets[:left-CFG['reserve']]
     if not targets:return info
     before={n:len(data["sales"].get(n,())) for n in targets if n in patterns}
+    previous = {n: data["sales"].get(n, ()) for n in targets} if catalog else {}
     used=set()
     done,got,remain=collect_sales(data,targets,deadline,1,attempted=used,use_remaining=True,
                                   in_window=in_window,bonus=True)
     info["pattern_requests"]=len(used & patterns)
     info["pattern_added"]=sum(len(data["sales"].get(n,()))-before[n] for n in used & patterns)
+    if catalog:
+        info["exact_seed"] = exact_seed_yield(catalog, previous, data["sales"], used)
     attempted.update(used)
     info.update(requests=len(used),updated=done,added=got,remaining=remain if used else left)
     print("Extra history",info,flush=True)
@@ -441,7 +462,7 @@ def only_history():
     with gzip.open("pat_db.json.gz","rt",encoding="utf-8") as file:
         catalog=json.load(file).get("db",{})
     patterns={n for n in data["sales"] if pattern_base(n) in catalog}
-    info=coverage(data,data["sales"],set(),None,time.time()+CFG["day_time_budget_s"],patterns=patterns)
+    info=coverage(data,data["sales"],set(),None,time.time()+CFG["day_time_budget_s"],patterns=patterns,catalog=catalog)
     if info["updated"]:
         data["updated"]=int(time.time())
         with gzip.open("sales.json.gz","wt",encoding="utf-8") as file:
@@ -485,6 +506,11 @@ def main():
     except (OSError, ValueError):
         items = {}
     data = load_sales()
+    catalog = {}
+    if Path("pat_db.json.gz").is_file():
+        with gzip.open("pat_db.json.gz", "rt", encoding="utf-8") as file:
+            catalog = json.load(file).get("db", {})
+    prior_sales = data["sales"].copy()
     if (not items or time.time() - items.get("ts", 0) > CFG["list_refresh_hours"] * 3600
             or (CFG.get("hunt") and "targets" not in items)):
         try:
@@ -518,7 +544,9 @@ def main():
                                     attempted=attempted, use_remaining=True, in_window=in_window,
                                     liquidity=dict(patterns={},reserved=set(items["patterns"]),checks={},labels={}))
     pending = max(0,len(due)-done)
-    extra = coverage(data, intervals, attempted, left, deadline, in_window, patterns=items["patterns"])
+    extra = coverage(data, intervals, attempted, left, deadline, in_window,
+                     patterns=items["patterns"], catalog=catalog)
+    exact_seed = exact_seed_yield(catalog, prior_sales, data["sales"], attempted)
     done,got,left = done+extra["updated"],got+extra["added"],extra["remaining"]
     keep = t_now - CFG["keep_days"] * 86400
     for journal in data.get("sale_journal",{}).values():
@@ -538,7 +566,7 @@ def main():
                "last_success_ts": int(time.time()) if done or data.get("hunt_succeeded") else previous_success(),
                "night_started": int(now.timestamp()), "history_updated": done,
                "history_requests": len(attempted), "new_sales": got, "history_remaining": left,
-               "coverage":extra,"queue": pending,
+               "coverage":extra,"exact_seed":exact_seed,"queue": pending,
                "hunt_requests":data.get("hunt_requests"),"hunt_succeeded":data.get("hunt_succeeded"),
                "hunt_cursor":data.get("hunt_cursor",0),"hunt_remaining":data.get("hunt_remaining")}, open("status.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 

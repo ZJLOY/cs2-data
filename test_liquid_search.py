@@ -45,7 +45,7 @@ class TestLiquidSearch(unittest.TestCase):
         self.assertFalse(self.pick())
 
     def test_rotation(self):
-        self.assertEqual(Counter(trial.LIQUID_CYCLE),dict(T=7,R=10,B=3))
+        self.assertEqual(Counter(trial.LIQUID_CYCLE),dict(T=4,R=12,B=4))
         names=[f'Item {i} (Field-Tested)' for i in range(4)]
         sales=dict.fromkeys(names,self.rows)
         batches=[trial.liquid_targets(self.cfg,set(names),{},sales,{},self.now,2,i) for i in (0,2)]
@@ -81,8 +81,8 @@ class TestLiquidSearch(unittest.TestCase):
         self.assertEqual(len(urls),42)
         self.assertEqual(urls[13]['paint_seed'],['1'])
         self.assertEqual(urls[14]['market_hash_name'],['Rare (Field-Tested)'])
-        self.assertEqual(info['liquid_scan']['actual'],dict(float_target=14,most_recent=20,best_deal=6))
-        self.assertEqual(state['cf_target_rot'],14)
+        self.assertEqual(info['liquid_scan']['actual'],dict(float_target=8,most_recent=24,best_deal=8))
+        self.assertEqual(state['cf_target_rot'],8)
         self.assertTrue(info['pattern_phase_complete'])
 
     def test_no_replay_after_last_page(self):

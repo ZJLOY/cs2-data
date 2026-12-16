@@ -546,7 +546,8 @@ def main():
     except Exception as exc:
         lab={"status":"error","error":type(exc).__name__}
     state["queue_audits"]=(state.get("queue_audits",[])+[dict(ts=t_now,patterns=pattern_audit,lab=lab)])[-500:]
-    extra=harvest.coverage(data,intervals,attempted,left,deadline,patterns=pat_names)
+    extra=harvest.coverage(data,intervals,attempted,left,deadline,patterns=pat_names,catalog=pat_db)
+    exact_seed=harvest.exact_seed_yield(pat_db,prior_sales,data["sales"],attempted)
     done,got,left=done+extra["updated"],got+extra["added"],extra["remaining"]
     save("day_state.json", state)
     data["updated"] = t_now
@@ -560,7 +561,8 @@ def main():
           f"осталось запросов {left}")
     json.dump({"updated": now.strftime("%Y-%m-%d %H:%M МСК"), "lots": sum(map(len, lots.values())),
                "pattern_bonus_requests": bonus_attempted, "cf_requests": total_listings, "cf_base_requests": info["requests"],
-               "liquid_scan":info.get("liquid_scan"),"history_lab":lab,"coverage":extra,"pattern_audit":pattern_audit,"pc_listing_reserve": pc_floor, "cf_base_remaining": base_listing_left, "cf_listing_remaining": info["left"],
+               "liquid_scan":info.get("liquid_scan"),"history_lab":lab,"coverage":extra,"pattern_audit":pattern_audit,
+               "exact_seed":exact_seed,"pc_listing_reserve": pc_floor, "cf_base_remaining": base_listing_left, "cf_listing_remaining": info["left"],
                "cf_bonus_budget": bonus_budget, "cf_bonus_requests": bonus_attempted,
                "cf_bonus_succeeded": bonus_succeeded, "cf_bonus_reason": bonus_reason,
                "pattern_phase_complete": info["pattern_phase_complete"], "history_pending": pending,

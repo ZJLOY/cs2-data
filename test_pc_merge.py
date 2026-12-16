@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import pc_merge as pc
+import publication
 
 
 def sample():
@@ -108,10 +109,17 @@ class MergeTest(unittest.TestCase):
                     b=pc.encode(cloud[k])
                     (root/k).write_bytes(gzip.compress(b) if k.endswith(".gz") else b)
             def publish(path,old):
-                if path.name=="day_state.json" and fail:
-                    raise OSError("network")
                 cloud[path.name]=pc.read(path)
+            def prepare(folder, files, remote):
+                for k in files:
+                    b=pc.encode(cloud[k])
+                    (folder/k).write_bytes(gzip.compress(b) if k.endswith(".gz") else b)
+            def publish_generation(updates):
+                if fail:
+                    raise OSError("network")
             with patch.object(pc,"assets",return_value=remote), patch.object(pc,"gh",side_effect=download), \
+                 patch.object(publication,"baseline",side_effect=prepare), \
+                 patch.object(publication,"publish_generation",side_effect=publish_generation), \
                  patch.object(pc,"publish",side_effect=publish) as upload, patch.object(pc.time,"time",return_value=120):
                 fail=True
                 with self.assertRaises(OSError):

@@ -42,11 +42,12 @@ jobs:
         run: python pc_merge.py
 
       - name: Скачать прошлые данные
-        run: gh release download data -p sales.json.gz -p day_state.json -p pat_db.json.gz
+        run: python publication.py prepare sales.json.gz day_state.json pat_db.json.gz
 
       - if: inputs.history_only
         run: |
           python -c "import harvest; harvest.only_history()"
+          python publication.py publish sales.json.gz
           gh release upload data sales.json.gz --clobber
 
       - if: ${{ !inputs.history_only }}
@@ -55,10 +56,7 @@ jobs:
       - name: Загрузить данные
         if: inputs.history_only != true && hashFiles('day_status.json') != ''
         run: |
+          python publication.py publish sales.json.gz cf_lots.json pat_db.json.gz day_state.json day_status.json
           files=""
           for f in sales.json.gz cf_lots.json day_state.json pat_db.json.gz day_status.json; do [ -f "$f" ] && files="$files $f"; done
           gh release upload data $files --clobber
-
-      - name: Publish complete collector generation
-        if: inputs.history_only || hashFiles('day_status.json') != ''
-        run: python publication.py

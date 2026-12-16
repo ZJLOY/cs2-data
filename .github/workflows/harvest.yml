@@ -71,7 +71,7 @@ jobs:
         run: |
           for delay in 0 5 15; do
             sleep "$delay"
-            if gh release download data -p sales.json.gz -p items.json --clobber && gzip -t sales.json.gz && python -m json.tool items.json >/dev/null; then
+            if python publication.py prepare sales.json.gz pat_db.json.gz && gh release download data -p items.json --clobber && gzip -t sales.json.gz && python -m json.tool items.json >/dev/null; then
               exit 0
             fi
           done
@@ -92,6 +92,7 @@ jobs:
       - name: Загрузить данные
         if: hashFiles('status.json') != ''
         run: |
+          python publication.py publish sales.json.gz
           python - <<'PY'
           from pathlib import Path
           from pc_merge import assets, publish
@@ -101,10 +102,6 @@ jobs:
                   publish(Path(name), remote[name])
           PY
 
-
-      - name: Publish complete collector generation
-        if: hashFiles('status.json') != ''
-        run: python publication.py
 
       - name: Раз в неделю отметиться в репозитории (иначе GitHub отключит расписание)
         run: |

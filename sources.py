@@ -1002,6 +1002,7 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
                 if not n or n.startswith("Souvenir "):
                     continue
                 page["ids"].append(lid)
+                page.setdefault("prices", {})[lid] = x["price"]
                 if x.get("created_at"):
                     info.setdefault("created", {})[lid] = _ts(x["created_at"])
                 if tag in trial:

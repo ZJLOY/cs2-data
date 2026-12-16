@@ -237,9 +237,9 @@ class PatternBudgetTests(unittest.TestCase):
         with patch.object(sources,'csfloat_lots',return_value=({},dict(requests=0,left=45,done=set()))) as get:
             cfround.run(cfg,'test',names,patterns,{},lambda n:3,{},85,{},log=lambda msg:None)
         jobs=get.call_args.args[0]
-        # No history in this fixture: missing targets fall back to Best Deal.
+        # No history in this fixture: missing targets fall back to Most Recent.
         self.assertTrue(cfg['csfloat_liquid_search'])
-        self.assertEqual([j['sort_by'] for j in jobs[:3]],['best_deal','most_recent','best_deal'])
+        self.assertEqual([j['sort_by'] for j in jobs[:3]],['most_recent','most_recent','best_deal'])
         self.assertTrue(all(isinstance(j,tuple) for j in jobs[13:36]))
         self.assertEqual(sum(isinstance(j,tuple) and j[0] in patterns for j in jobs),23)
         self.assertEqual(sum(j.get('pages',1) if isinstance(j,dict) else 1 for j in jobs),86)

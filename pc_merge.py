@@ -216,6 +216,7 @@ def recover(files):
 
 
 def sync(root):
+    from publication import baseline, publish_generation
     names = recover(FILES + NIGHT)
     batches = sorted(n for n in names if BATCH.fullmatch(n))
     if not batches:
@@ -223,12 +224,14 @@ def sync(root):
     def fetch(name):
         gh("download","data","-p",name,"-D",str(root))
         return read(root / name)
-    state = fetch(FILES[-1])
+    baseline(root, (FILES[-1],), names)
+    state = read(root / FILES[-1])
     receipts = state.setdefault("pc_imports", {})
     pending = [n for n in batches if BATCH.fullmatch(n)[1] not in receipts]
     if not pending:
         return
-    files = {name:fetch(name) for name in FILES[:-1]}
+    baseline(root, FILES[:-1], names)
+    files = {name: read(root / name) for name in FILES[:-1]}
     files[FILES[-1]] = state
     changed = {FILES[-1]}
     now = int(time.time())
@@ -248,12 +251,14 @@ def sync(root):
     if "status.json" in changed:
         files["status.json"].update(items=len(files["sales.json.gz"]["sales"]),
                                     sales=sum(map(len, files["sales.json.gz"]["sales"].values())))
-    for name in FILES[:-1] + NIGHT + FILES[-1:]:  # Publish the receipt only after every data file is present.
-        if name not in changed:
-            continue
+    ordered = [name for name in FILES[:-1] + NIGHT + FILES[-1:] if name in changed]
+    for name in ordered:
         path = root / name
         raw = json.dumps(files[name], ensure_ascii=False, separators=(",", ":")).encode()
         path.write_bytes(gzip.compress(raw, compresslevel=4) if name.endswith(".gz") else raw)
+    publish_generation({name: root / name for name in FILES if name in changed})
+    for name in ordered:
+        path = root / name
         if name in names:
             publish(path, names[name])
         else:
