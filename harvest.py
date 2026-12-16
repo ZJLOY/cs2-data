@@ -129,24 +129,31 @@ def pattern_targets(bases, max_tier):
     return out
 
 
-def hunt(items, idx, max_requests, *, in_window=None):
+def hunt(items, idx, max_requests, *, in_window=None, rotation=None, reserve=None):
     """Охота за номерами: лоты редких номеров на всём CSFloat — один запрос на скин по всем его номерам.
     [[название, цена $, float, номер, id лота, ссылка осмотра, когда выставлен, оценка CSFloat $]]"""
     lots, done, left = [], 0, None
     cap = int(CFG["patterns_max_usd"] * 100)
-    for base, seeds in sorted((items.get("targets") or {}).items()):
+    reserve = CFG["reserve"] if reserve is None else reserve
+    targets = sorted((base, seeds) for base, seeds in (items.get("targets") or {}).items() if seeds)
+    start = int((rotation or {}).get("hunt_cursor", 0)) % len(targets) if targets else 0
+    visited = succeeded = 0
+    for base, seeds in targets[start:] + targets[:start]:
         if in_window is not None and not in_window():
             break
-        if not seeds or done >= max_requests or (left is not None and left <= CFG["reserve"]):
-            continue
+        if done >= max_requests or (left is not None and left <= reserve):
+            break
+        visited += 1
         if base not in idx:  # номера скина ещё не знаем — узнаём по одному лоту любого износа
             name = next((n for n in items.get("patterns", []) if pattern_base(n) == base), None)
             if not name:
                 continue
+            done += 1
             try:
                 d0, h = get_json("https://csfloat.com/api/v1/listings?" + urllib.parse.urlencode(
                     {"market_hash_name": name, "limit": 1, "type": "buy_now"}), {"Authorization": KEY})
-                done += 1
+                if h.get("x-ratelimit-remaining") is not None:
+                    left = int(h["x-ratelimit-remaining"])
                 it0 = ((d0.get("data") if isinstance(d0, dict) else d0) or [{}])[0].get("item") or {}
                 if it0.get("def_index") is not None and it0.get("paint_index"):
                     idx[base] = [it0["def_index"], it0["paint_index"]]
@@ -160,10 +167,11 @@ def hunt(items, idx, max_requests, *, in_window=None):
         # номера — пачками по hunt_chunk; если CSFloat отклонит пачку (400), делим её пополам
         chunks = [seeds[i:i + CFG["hunt_chunk"]] for i in range(0, len(seeds), CFG["hunt_chunk"])]
         limited = False
-        while chunks and done < max_requests and not (left is not None and left <= CFG["reserve"]):
+        while chunks and done < max_requests and not (left is not None and left <= reserve):
             if in_window is not None and not in_window():
                 break
             part = chunks.pop(0)
+            done += 1
             q = urllib.parse.urlencode({"def_index": idx[base][0], "paint_index": idx[base][1], "type": "buy_now",
                                         "paint_seed": ",".join(map(str, part)), "sort_by": "lowest_price",
                                         "max_price": cap, "limit": 50})
@@ -174,7 +182,6 @@ def hunt(items, idx, max_requests, *, in_window=None):
                 limited = True
                 break
             except urllib.error.HTTPError as e:
-                done += 1
                 if e.code == 400 and len(part) > 1:
                     chunks[:0] = [part[:len(part) // 2], part[len(part) // 2:]]
                 else:
@@ -183,11 +190,11 @@ def hunt(items, idx, max_requests, *, in_window=None):
             except Exception as e:
                 print(f"  охота {base}: {str(e)[:80]}")
                 continue
-            done += 1
             try:
                 left = int(h.get("x-ratelimit-remaining"))
             except (TypeError, ValueError):
                 pass
+            succeeded += 1
             for x in (d.get("data") if isinstance(d, dict) else d) or []:
                 it = x.get("item") or {}
                 if x.get("state", "listed") != "listed" or not x.get("price"):
@@ -201,7 +208,12 @@ def hunt(items, idx, max_requests, *, in_window=None):
             time.sleep(CFG["pause_s"])
         if limited:
             break
-    print(f"Охота за номерами: скинов проверено {done}, лотов редких номеров найдено {len(lots)}; "
+    if rotation is not None and targets:
+        rotation["hunt_cursor"] = (start + visited) % len(targets)
+        rotation["hunt_requests"] = done
+        rotation["hunt_succeeded"] = succeeded
+        rotation["hunt_remaining"] = left
+    print(f"Охота за номерами: запросов {done}, лотов редких номеров найдено {len(lots)}; "
           f"осталось запросов на лоты: {left}")
     return lots
 
@@ -458,6 +470,7 @@ def main():
     if "--check-backup" in sys.argv:
         print("true" if ok and now.timestamp() - previous_success() >= CFG["backup_after_minutes"] * 60 else "false")
         return
+    previous = {}
     if "--force" not in sys.argv and ("--plan" in sys.argv or os.path.isfile("previous-status.json")):
         with open("previous-status.json", encoding="utf-8") as f:
             previous = json.load(f)
@@ -488,6 +501,19 @@ def main():
     in_window = None if "--force" in sys.argv else lambda: allowed(datetime.now(MSK))[0]
     attempted = set()
     deadline = time.time() + CFG["time_budget_s"]
+    if CFG.get("hunt") and (in_window is None or in_window()):
+        data["hunt_requests"], data["hunt_succeeded"] = 0, 0
+        data["hunt_remaining"] = None
+        if "hunt_cursor" in previous:
+            data["hunt_cursor"] = previous["hunt_cursor"]
+        # Keep quota and wall-clock time for the shared sales archive.
+        hunt_deadline = min(deadline, time.time() + CFG.get("night_hunt_seconds", 240))
+        def hunt_window():
+            return time.time() < hunt_deadline and (in_window is None or in_window())
+        reserve = CFG["reserve"] + CFG.get("night_history_reserve", 40)
+        lots = hunt(items, data.setdefault("idx", {}), CFG["hunt_max_requests"],
+                    in_window=hunt_window, rotation=data, reserve=reserve)
+        json.dump({"ts": t_now, "lots": lots}, open("hunt.json", "w", encoding="utf-8"), ensure_ascii=False)
     done, got, left = collect_sales(data, due, deadline, CFG["max_requests"],
                                     attempted=attempted, use_remaining=True, in_window=in_window,
                                     liquidity=dict(patterns={},reserved=set(items["patterns"]),checks={},labels={}))
@@ -503,22 +529,18 @@ def main():
         if not data["sales"][n]:
             del data["sales"][n]
     data["updated"] = t_now
-    if CFG.get("hunt") and (in_window is None or in_window()):  # у охоты свой бюджет
-        # Reserve time for compression and verified publication before the job timeout.
-        def hunt_window():
-            return time.time() < now.timestamp() + 18 * 60 and (in_window is None or in_window())
-        lots = hunt(items, data.setdefault("idx", {}), CFG["hunt_max_requests"], in_window=hunt_window)
-        json.dump({"ts": t_now, "lots": lots}, open("hunt.json", "w", encoding="utf-8"), ensure_ascii=False)
     with gzip.open("sales.json.gz", "wt", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
     total = sum(len(v) for v in data["sales"].values())
     print(f"Обновлено предметов: {done}, новых продаж: {got}; осталось запросов CSFloat: {left}; "
           f"в очереди: {pending}; всего в базе: {total} продаж по {len(data['sales'])} предметам")
     json.dump({"updated": now.strftime("%Y-%m-%d %H:%M МСК"), "items": len(data["sales"]), "sales": total,
-               "last_success_ts": int(time.time()) if done else previous_success(),
+               "last_success_ts": int(time.time()) if done or data.get("hunt_succeeded") else previous_success(),
                "night_started": int(now.timestamp()), "history_updated": done,
                "history_requests": len(attempted), "new_sales": got, "history_remaining": left,
-               "coverage":extra,"queue": pending}, open("status.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+               "coverage":extra,"queue": pending,
+               "hunt_requests":data.get("hunt_requests"),"hunt_succeeded":data.get("hunt_succeeded"),
+               "hunt_cursor":data.get("hunt_cursor",0),"hunt_remaining":data.get("hunt_remaining")}, open("status.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
 
 if __name__ == "__main__":

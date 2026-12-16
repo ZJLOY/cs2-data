@@ -9,6 +9,22 @@ from cf_trial import has_wear, history_priority
 
 
 class HarvestTest(unittest.TestCase):
+    def test_night_hunt_reserves_history_and_rotates(self):
+        items = {"targets": {"A": [1], "B": [2], "C": [3]}}
+        index = {"A": [1, 1], "B": [1, 2], "C": [1, 3]}
+        rotation = {}
+        with patch.object(harvest, "get_json", return_value=([], {"x-ratelimit-remaining": "80"})) as api, \
+                patch.object(harvest.time, "sleep"):
+            harvest.hunt(items, index, 10, rotation=rotation, reserve=80)
+            self.assertEqual(api.call_count, 1)
+            self.assertIn("paint_seed=1", api.call_args.args[0])
+            self.assertEqual(rotation["hunt_cursor"], 1)
+            self.assertEqual(rotation["hunt_succeeded"], 1)
+            harvest.hunt(items, index, 10, rotation=rotation, reserve=80)
+            self.assertEqual(api.call_count, 2)
+            self.assertIn("paint_seed=2", api.call_args.args[0])
+            self.assertEqual(rotation["hunt_cursor"], 2)
+
     def test_appraisal_limits_only_priority_profit(self):
         from day import rank_appraisals
         lots = {"A": [((2, True, 1, 10, 5), [10, .2, 1, [], "1"]),

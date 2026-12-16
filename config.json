@@ -75,6 +75,8 @@
   "hunt_max_tier": 2,
   "hunt_max_requests": 120,
   "hunt_chunk": 40,
+  "night_hunt_seconds": 240,
+  "night_history_reserve": 40,
   "_help_day": "Дневной сборщик (day.py) — в свободные часы: day_cf_requests — запросов лотов CSFloat за запуск. day_sales_hours — интервал истории до измерения окна продаж, day_sales_max — предел запросов истории при неизвестной квоте, day_time_budget_s — время на запуск. max_requests — аналогичный ночной предел, backup_after_minutes — давность последнего успешного ночного сбора для резерва.",
   "day_cf_requests": 86,
   "day_sales_hours": 6,
