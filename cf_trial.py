@@ -249,7 +249,7 @@ def paired_targets(cfg, wanted, patterns, history, asks, now, index):
     return []
 
 # Interleave the three methods so partial runs still see all three.
-LIQUID_CYCLE = "RRBRT RBRRT RBRRT RBRRT".replace(" ", "")
+LIQUID_CYCLE = "RRRT" * 5
 LIQUID_POOL_SIZE = 317
 MIN_COPIES = 80
 WEEK_BATCHES = 3
@@ -332,14 +332,19 @@ def liquid_targets(cfg, wanted, patterns, history, asks, now, count, offset):
 
 def liquid_plan(cfg, wanted, patterns, history, asks, now, size, offset, phase=0):
     schedule = [LIQUID_CYCLE[(phase+i)%20] for i in range(size)]
-    targets = iter(liquid_targets(cfg,wanted,patterns,history,asks,now,schedule.count("T"),offset))
+    count = schedule.count("T")
+    targets = iter(liquid_targets(cfg,wanted,patterns,history,asks,now,count,offset) if count else ())
     jobs = []
     for letter in schedule:
         target = next(targets,None) if letter=="T" else None
         if target:
+            # Keep the sales-derived ceiling. Narrow float searches returned no listings.
+            target.pop("min_float", None)
+            target.pop("max_float", None)
+            target["tag"] = "float_target_price"
             jobs.append(target)
             continue
-        sort = "best_deal" if letter=="B" else "most_recent"
+        sort = "most_recent"
         jobs.append(dict(sort_by=sort, tag=sort, resume=True,
                          min_price=int(100*cfg.get("csfloat_scan_min_usd",1)),
                          max_price=int(100*(cfg.get("csfloat_scan_max_usd") or cfg["filters"]["max_price"]))))

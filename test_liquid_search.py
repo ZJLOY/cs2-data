@@ -45,7 +45,7 @@ class TestLiquidSearch(unittest.TestCase):
         self.assertFalse(self.pick())
 
     def test_rotation(self):
-        self.assertEqual(Counter(trial.LIQUID_CYCLE),dict(T=4,R=12,B=4))
+        self.assertEqual(Counter(trial.LIQUID_CYCLE),dict(T=5,R=15))
         names=[f'Item {i} (Field-Tested)' for i in range(4)]
         sales=dict.fromkeys(names,self.rows)
         batches=[trial.liquid_targets(self.cfg,set(names),{},sales,{},self.now,2,i) for i in (0,2)]
@@ -81,12 +81,14 @@ class TestLiquidSearch(unittest.TestCase):
         self.assertEqual(len(urls),42)
         self.assertEqual(urls[13]['paint_seed'],['1'])
         self.assertEqual(urls[14]['market_hash_name'],['Rare (Field-Tested)'])
-        self.assertEqual(info['liquid_scan']['actual'],dict(float_target=8,most_recent=24,best_deal=8))
-        self.assertEqual(state['cf_target_rot'],8)
+        self.assertEqual(info['liquid_scan']['actual'],dict(float_target_price=10,most_recent=30))
+        self.assertEqual(state['cf_target_rot'],10)
+        self.assertFalse(any('min_float' in u or 'max_float' in u for u in urls))
+        self.assertEqual(len({u['market_hash_name'][0] for u in urls if 'market_hash_name' in u and 'max_price' in u}),10)
         self.assertTrue(info['pattern_phase_complete'])
 
     def test_no_replay_after_last_page(self):
         jobs=trial.liquid_plan(self.cfg,set(),{},{},{},self.now,20,0)
         with patch.object(sources,'http_get',return_value=('{"data":[]}',{'x-ratelimit-remaining':'100'})),patch('time.sleep'):
             _,info=sources.csfloat_lots(jobs,'')
-        self.assertEqual(info['requests'],2)
+        self.assertEqual(info['requests'],1)

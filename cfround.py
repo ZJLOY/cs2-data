@@ -122,7 +122,7 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
         size = max(hunt_at,budget-len(hunt_jobs)-len(pn))
         phase = int(state.get("cf_scan_phase") or 0)
         plan = liquid_plan(cfg,wanted,pat_db,history or {},asks or {},int(time.time()),size,offset,phase)
-        targets = [job for job in plan if job["tag"]=="float_target"]
+        targets = [job for job in plan if job["tag"]=="float_target_price"]
         jobs = plan[:hunt_at]+hunt_jobs+[(n,"lowest_price") for n in pn]+plan[hunt_at:]
         core,chunk = [],[]
         log(f"CSFloat: целевых {len(targets)} из {size}, охота {len(hunt_jobs)}, паттерны {len(pn)}")
@@ -135,7 +135,7 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
             f"(с {c_start + 1}-го из {len(rest)}) и {len(pn)} с паттернами (с {p_start + 1}-го из {len(p_all)})...")
     c_all, info = sources.csfloat_lots(jobs, key, reserve=reserve, log=log, max_requests=max_requests)
     if liquid:
-        methods = ("float_target","most_recent","best_deal")
+        methods = ("float_target_price","most_recent")
         actual = {m:sum(p["method"]==m for p in info.get("pages_audit",())) for m in methods}
         state["cf_scan_phase"] = (phase+sum(actual.values()))%20
         found = {m:len({lid for p in info.get("pages_audit",()) if p["method"]==m for lid in p["ids"]})
@@ -147,7 +147,7 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
         info["window_jobs"] = targets
     if targets:
         trial = info.get("trial", {})
-        state["cf_target_rot"] = offset + trial.get("float_target", {}).get("requests", 0)
+        state["cf_target_rot"] = offset + (actual["float_target_price"] if liquid else trial.get("float_target", {}).get("requests", 0))
         log("Целевой поиск / Best Deal: " + ", ".join(
             f"{arm}: {value['requests']} запросов, {len(value['lots'])} лотов" for arm, value in trial.items()))
     done = info.get("done") or set()

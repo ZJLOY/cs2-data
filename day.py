@@ -207,6 +207,44 @@ def rank_appraisals(active, predictions, deal):
     return changed
 
 
+def reserve_external(due, external, checks, sales, catalog, now, retry, deal, limit=2):
+    """Promote up to two actionable names before the pattern block, never retry early."""
+    ranked = []
+    for name in external:
+        if retry.get(name, 0) > now:
+            continue
+        offers = checks.get(name, ())
+        if not offers:
+            continue
+        plain = rules.latest_float_copies(rules.plain_sale_rows(name, [
+            r[:4] for r in sales.get(name, ()) if now-28*86400 <= r[0] < now and r[1]>0
+            and r[2] is not None and str(r[3]).isdigit()
+            and (len(r)<5 or (r[4] or 0)<=.3*r[1])], catalog))
+        copies = {(round(f,8), int(seed)) for _,_,f,seed in plain}
+        if len(copies)<cf_trial.MIN_COPIES:
+            continue
+        best = None
+        for score,row in offers:
+            if score[3]<=0 or score[-1]=="unstable" or not str(row[2]).isdigit():
+                continue
+            own = round(row[1],8),int(row[2])
+            if len(copies)-int(own in copies)<cf_trial.MIN_COPIES:
+                continue
+            radius = (rules.float_deal_window(name,row[1],scale=2) or 0)/2
+            weekly = {}
+            for ts,price,f,seed in plain:
+                if ts>=now-7*86400 and abs(f-row[1])<=radius and (round(f,8),int(seed))!=own:
+                    weekly[ts] = min(price,weekly.get(ts,price))
+            if len(weekly) == cf_trial.WEEK_BATCHES-1:
+                margin = rules.float_deal_profit(min(weekly.values()),row[0],1-cf_trial.csfloat_net_factor(deal),deal)
+                if margin is not None:
+                    best = max(best or 0,margin)
+        if best:
+            ranked.append((-best,name))
+    selected = [n for _,n in sorted(ranked)[:limit]]
+    return list(dict.fromkeys(selected+due)), selected
+
+
 def insert_external_history(due, external, patterns, active=None, *, values=None):
     """Fill ordinary history slots first without moving the rare-pattern slots."""
     scores = {name: sample.get("priority", ()) for name, sample in external.items()}
@@ -488,6 +526,8 @@ def main():
     deadline = t0 + float(CFG.get("day_time_budget_s", 600))
     due = list(dict.fromkeys(due))
     due = insert_external_history(due, external, pattern_first, positive, values=values)
+    due, reserved_external = reserve_external(due, external, checks, data["sales"], pat_db,
+                                               t_now, data.get("retry_after", {}), deal)
     ready = {name for name in due if data.get("retry_after", {}).get(name, 0) <= t_now}
     print(f"Общая очередь Lis-Skins и Market.CSGO: {len(external)} наименований")
     audit_order=[]
@@ -497,7 +537,7 @@ def main():
     done, got, left = harvest.collect_sales(data, due, deadline, int(CFG.get("day_sales_max", 200)),
                                             attempted=attempted, use_remaining=True, quota=history_quota,
                                             audit_order=audit_order,protected=set(priority)|set(external),
-                                            liquidity=dict(patterns=pat_db,reserved=pattern_first,
+                                            liquidity=dict(patterns=pat_db,reserved=pattern_first | set(reserved_external),
                                                            checks=checks,labels=liquidity_labels))
     for name, sample in external.items():
         sample["attempted"] = name in attempted
@@ -596,6 +636,8 @@ def main():
                "nonwear_excluded": len(wanted - wear_wanted - pat_names),
                "external_priority": len(external), "external_requests": external_requests,
                "external_updated": external_updated,
+               "external_reserved": reserved_external,
+               "external_reserved_updated": sum(external[n]["updated"] for n in reserved_external),
                "window_trial": window_summary(window_runs),
                "history_trial_rounds": len(trial), "history_trial_pairs": sum(len(r["pairs"]) for r in trial)},
               open("day_status.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
