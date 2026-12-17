@@ -69,21 +69,21 @@ class Quota:
             return
         if self.first is None:
             self.first = remaining
-            try:
-                self.reset = int(reset)
-            except (TypeError, ValueError):
-                self.reset = 0
-            seconds = self.reset - int(now)
-            # If no reset header is available, plan for one more half-hour pass.
-            periods = (seconds + 1799)//1800 if 0 < seconds <= 86400 else 2
-            self.divisor = max(periods, 4 if self.auxiliary else 1)
-            if self.reserve_fn:
-                self.base = self.reserve_fn(self.reset, now)
+        try:
+            self.reset = int(reset)
+        except (TypeError, ValueError):
+            self.reset = 0
+        seconds = self.reset - int(now)
+        # Re-evaluate the horizon when the server reports a different reset.
+        periods = (seconds + 1799)//1800 if 0 < seconds <= 86400 else 2
+        self.divisor = max(periods, 4 if self.auxiliary else 1)
+        if self.reserve_fn:
+            self.base = self.reserve_fn(self.reset, now)
         # Reconstruct the balance excluding other clients' consumption.
         # A concurrent drop reduces our share, without treating it as our own calls.
         total = remaining + self.used
         allowance = max(1, (total - self.base) // self.divisor)
-        self.limit = min(self.limit or allowance, allowance)
+        self.limit = max(self.used, min(self.limit or allowance, allowance))
         self.floor = max(self.base, total - self.limit)
 
     def __call__(self, reset, now):

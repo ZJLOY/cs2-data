@@ -64,6 +64,15 @@ class Continuous(TestCase):
         sales.reset=0
         self.assertEqual(day.surplus(*args)[0],0)
 
+    def test_updated_reset_recomputes_horizon(self):
+        q=clock.Quota(40)
+        q.observe(462,1000+85000,1000)
+        q.observe(84,1000+600,1001)
+        self.assertEqual((q.limit,q.reset),(8,1600))
+        q.observe(83,1000+85000,1002)
+        self.assertTrue(q.exhausted())
+        self.assertEqual(q.limit,q.used)
+
     def test_listing_share_enforced_with_stale_headers(self):
         q=clock.Quota(54)
         response=(b'{"data":[]}',{"x-ratelimit-remaining":"59"})
