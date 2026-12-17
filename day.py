@@ -1,6 +1,5 @@
 """
-Дневной сборщик: в свободные часы владельца (когда ночной сборщик harvest.py не работает) готовит для закрытого
-анализатора то, что раньше тот скачивал сам и тратил на это минуты GitHub:
+Круглосуточный сборщик передаёт анализатору лоты, историю и каталог паттернов.
 
   • cf_lots.json   — лоты CSFloat для сделок: поиск по всему рынку, охота за редкими номерами, ходовые предметы
                      и скины с паттернами по очереди (тот же поиск, что в анализаторе — общий файл cfround.py);
@@ -235,6 +234,21 @@ def bonus_listing_budget(info, history_left, history_pending, baseline, history_
     return amount, "есть остаток сверх обоих резервов"
 
 
+def surplus(info, history_left, pending, baseline, history, listings, deadline):
+    if listings.exhausted():
+        return 0, "исчерпана доля текущего прохода"
+    # Spend the listing share independently only with clearly distinct reset windows.
+    if (history.reset and listings.reset and history_left is not None
+            and min(history.reset,listings.reset)>time.time()
+            and abs(history.reset-listings.reset)>60):
+        if info["requests"] < baseline or not info.get("pattern_phase_complete"):
+            return 0, "не завершён основной поиск"
+        if info["left"] is None or time.time() >= deadline:
+            return 0, "нет остатка или времени"
+        return max(0,info["left"]-listings.floor), "отдельные окна лотов и истории"
+    return bonus_listing_budget(info,history_left,pending,baseline,history.floor,deadline,listings.floor)
+
+
 def expand_listings(key, lots, info, wanted, patterns, v30, state, budget, deadline, reserve=LISTING_RESERVE):
     """Use surplus listing requests for unscanned pattern titles only."""
     eligible = sorted((n for n in patterns - lots.keys() - info["done"]
@@ -413,7 +427,8 @@ def main():
     t = time.time()
     window_runs = state.setdefault("window_trial", [])
     # Reserve six fast calls per 10 minutes and two cloud experiments (4 each).
-    listing_quota = day_clock.Quota(pc_reserve(None,t) + 8)
+    listing_quota = day_clock.Quota(pc_reserve(None,t) + 8,
+        reserve_fn=lambda reset, now: pc_reserve(reset, now) + 8)
     history_quota = day_clock.Quota(CFG["reserve"])
     lots, info = cfround.run(deal, KEY, wanted, pat_names, pat_db, cbase, v30,
                              rate, state, max_requests=base_limit, reserve=listing_quota,
@@ -496,14 +511,13 @@ def main():
     print(f"Общая очередь: запросов {external_requests}, обновлено наименований {external_updated}")
     pending = sum(data["fetched"].get(name, 0) < t_now for name in ready)
     pc_floor = listing_quota.base
-    reserve = listing_quota.floor
-    bonus_budget, bonus_reason = bonus_listing_budget(info, left, pending, base_limit, history_quota.floor, deadline, reserve)
+    bonus_budget, bonus_reason = surplus(info,left,pending,base_limit,history_quota,listing_quota,deadline)
     base_listing_left = info["left"]
     bonus_attempted = bonus_succeeded = 0
     if bonus_budget:
         try:
             bonus_attempted, bonus_succeeded = expand_listings(KEY, lots, info, wanted, {n for n in pat_names if 0 < (cbase(n) or 0) <= budget}, v30, state,
-                                                               bonus_budget, deadline, reserve)
+                                                               bonus_budget, deadline, listing_quota)
         except Exception as e:
             bonus_reason = f"дополнительный этап прерван: {str(e)[:100]}"
     print(f"Дополнительные лоты CSFloat: бюджет {bonus_budget}, попыток {bonus_attempted}, "

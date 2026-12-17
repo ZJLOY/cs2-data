@@ -927,6 +927,9 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
             if max_requests is not None and info["requests"] >= max_requests:
                 stop = True
                 break
+            if hasattr(reserve,"exhausted") and reserve.exhausted():
+                stop = True
+                break
             floor = reserve(info.get("reset"),time.time()) if callable(reserve) else reserve
             if callable(reserve) and info["requests"] and info["left"] is None:
                 log("CSFloat: неизвестен остаток запросов, останавливаем проход")
