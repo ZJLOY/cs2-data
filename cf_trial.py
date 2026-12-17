@@ -66,6 +66,12 @@ def pending_lots(cfg, name, offers, history, rare, market, now):
         if len(fresh) >= minimum or (fresh and len(close) >= minimum):
             if not cfg.get("_queue_recheck"):
                 continue
+            if minimum > 1 and len(fresh) == minimum - 1:
+                margin = rules.float_deal_profit(min(fresh), price, fee, cfg)
+                if margin is not None:
+                    rank = (int(5 <= price < 30), len(fresh)) if cfg.get("float_price_tiers") else len(fresh)
+                    yield (minimum-1, True, rank, margin, market.get("v30") or 0, "weekly"), row
+                    continue
             pool = week if len(fresh)>=minimum else recent
             lo=bisect_left(pool,(fl-width,))
             hi=bisect_right(pool,(fl+width,float("inf")))

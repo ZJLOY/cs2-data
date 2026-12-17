@@ -203,6 +203,56 @@ CATALOG = {
 }
 
 # Противоречия в подписи иллюстрации и основном списке автора.
+GUIDE_URLS = {
+    "AWP | POP AWP": "https://csgoskins.gg/blog/pop-awp-guide-all-rare-seed-patterns",
+    "MAC-10 | Case Hardened": "https://steamcommunity.com/sharedfiles/filedetails/?l=tchinese&id=3087121918",
+}
+# Keep the guide's own tier. Unranked illustrations carry no implicit premium.
+CATALOG["AWP | POP AWP"] = [
+    ("Max White T1", "", 1, (87, 911, 636, 651, 910,)),
+    ("Max White T2", "", 2, (856, 914, 834, 205,)),
+    ("Max White T3", "", 3, (925, 712, 46, 422, 824,)),
+    ("упражнят T1", "", 1, (340, 48, 5, 16, 770, 972,)),
+    ("упражнят T2", "", 2, (578, 728, 764, 213, 858, 281, 994, 112,)),
+    ("упражнят T3", "", 3, (125, 876, 632, 766, 14, 60,)),
+    ("bcя Body", "", None, (382, 191, 666, 946, 518, 703, 751, 827,)),
+    ("bcя Stock", "", None, (141, 73, 798, 136, 103, 324, 478, 943,)),
+    ("Hж6 Body", "", None, (807, 111, 376, 211, 597, 224, 289, 70, 901, 223,)),
+    ("Hж6 Stock", "", None, (179, 955, 513, 893, 906, 257, 379, 586, 762, 145, 871, 255,)),
+    ("Double Hж6", "", None, (41, 897, 961, 575, 468, 639, 936, 396,)),
+    ("Checkerboard T1", "", 1, (873, 780, 493, 545, 931, 761, 412, 457, 8,)),
+    ("Checkerboard T2", "", 2, (930, 909, 593, 705, 448, 958, 736, 150,)),
+    ("Checkerboard T3", "", 3, (590, 337, 454, 452, 988, 966, 216,)),
+    ("Circle T1", "", 1, (517, 389, 566, 993, 261, 81,)),
+    ("Circle T2", "", 2, (837, 510, 862, 829,)),
+    ("Circle T3", "", 3, (654, 458, 533, 878,)),
+    ("Curved Rainbow T1", "", 1, (403, 602, 805, 809, 473,)),
+    ("Curved Rainbow T2", "", 2, (354, 941, 656, 614, 252, 976,)),
+    ("Curved Rainbow T3", "", 3, (631, 332, 465, 971, 393, 372,)),
+    ("Straight Rainbow", "", None, (960, 431, 491, 904, 514,)),
+    ("Picasso", "", None, (344, 126, 146, 230, 649, 607, 621,)),
+    ("Vertical Art T1", "", 1, (763, 93, 326, 520, 341, 348, 292, 380,)),
+    ("Vertical Art T2", "", 2, (521, 742, 714, 428, 147, 793, 832, 874, 356,)),
+    ("Vertical Art T3", "", 3, (664, 494, 975, 653,)),
+    ("Red Sus", "", None, (206, 826, 373, 866,)),
+    ("Blue Sus", "", None, (951,)),
+    ("Purple Sus", "", None, (209,)),
+    ("White Sus", "", None, (747, 825, 201, 981, 266, 378, 845,)),
+]
+CATALOG["MAC-10 | Case Hardened"] = [
+    ("Blue Gem T1", "", 1, (667, 406, 239, 503, 349,)),
+    ("Blue Gem T2", "", 2, (195, 251, 400, 598, 199, 807, 475, 972, 381, 345, 292, 80, 315, 414,)),
+    ("Blue Gem T3", "", 3, (182, 889, 964, 95, 546, 285, 959, 147, 311, 328, 652, 570, 885, 788, 899, 358, 629, 144, 6, 222, 587, 18, 114, 34, 831, 808, 346, 41, 295, 811, 208, 309, 644, 436, 933, 108, 464, 657, 58, 72, 705, 960, 528, 858, 376, 378, 561, 19, 119, 553, 944, 241, 801, 153, 76, 523, 501, 313, 566, 871, 458, 214, 525, 880, 699, 602, 669, 369, 138, 748, 402, 390, 434, 835, 579, 633, 720, 111, 127, 604, 473, 156, 107, 658, 457, 8, 242, 10, 190, 707, 573, 185, 716, 502, 735, 117, 453, 255, 399, 751, 881, 424, 403,)),
+    ("Blue Gem T4", "", 4, (203, 839, 867, 721, 141, 679, 280, 741, 430, 220, 507, 714, 866, 979, 88, 753, 306, 283, 440, 768, 293, 704, 793, 173, 586, 372, 877, 332, 316, 923, 990, 612, 164, 159, 22, 13, 356, 837, 103, 958, 206, 128, 24, 623, 709, 314, 577, 451, 442, 617, 615, 806, 819, 533, 500, 560, 513, 804, 518, 785, 445, 425, 897, 342, 398, 61, 273, 456, 931, 32, 116, 282, 176, 59, 299, 618, 764, 838, 630, 928, 829, 191, 531, 443, 613, 256, 264, 275, 250, 367, 253, 830, 180, 792, 421, 455, 429, 466, 163, 489, 715, 373, 56, 52, 847, 919, 27, 632, 279, 904, 441, 162, 894, 499, 362, 655, 78, 859, 269, 873, 672, 569, 198, 968, 746, 67, 7, 462, 703, 506, 640, 136, 922, 143, 995, 650, 118, 926, 168, 982, 583, 747, 710, 917, 778, 749, 135, 371, 913,)),
+]
+
+def linked(db, archive):
+    if all(any(g.get("url") == url for g in db.get(base, ())) for base, url in GUIDE_URLS.items()):
+        return db
+    sales = (archive or {}).get("sales", {}).get("sales", {})
+    return merge(db, sales, only=GUIDE_URLS)
+
+
 GUIDE_NOTES = {
     ("Galil AR | Phoenix Blacklight", 775): "В списке 775, под иллюстрацией 755.",
     ("★ Sport Gloves | Ultra Violent", 665): "В списке и заголовке 665, в подписи 655.",
@@ -231,7 +281,7 @@ def variant(name):
     return None
 
 
-def merge(db, sales_by_name):
+def merge(db, sales_by_name, *, only=None):
     """Добавляет справочник и реальные сделки CSFloat к базе, сохраняя другие источники.
 
     Строка sales: [seed, wear, kind, USD, дата UTC, float, timestamp UTC].
@@ -246,13 +296,16 @@ def merge(db, sales_by_name):
             base, wear, kind = v
             by_base.setdefault(base, []).append((wear, kind, rows))
     for base, definitions in CATALOG.items():
+        if only and base not in only:
+            continue
         existing = merged.get(base, [])
         old = {g["label"]: g for g in existing if g.get("source") == "forky"}
         groups = []
         lookup = {}
         for label, section, tier, seeds in definitions:
             group = {"label": label, "tier": tier if tier is not None else 3,
-                     "guide_tier": tier, "source": "forky", "url": GUIDE + "#" + section,
+                     "guide_tier": tier, "source": "forky", "url": GUIDE_URLS.get(base, GUIDE + "#" + section),
+                     "publisher": ("CSGOSKINS.GG" if base.startswith("AWP | POP AWP") else "Steam" if base in GUIDE_URLS else "Forky"),
                      "seeds": list(seeds), "sales": []}
             notes = {str(s): GUIDE_NOTES[base, s] for s in seeds if (base, s) in GUIDE_NOTES}
             if notes:

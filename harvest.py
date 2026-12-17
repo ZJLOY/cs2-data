@@ -129,6 +129,12 @@ def pattern_targets(bases, max_tier):
                     out[name] = sorted(set(out.get(name, [])) | seeds)
                 except Exception as e:
                     print(f"  группа {href}: {str(e)[:60]}")
+    import forky
+    for name in set(bases) & forky.GUIDE_URLS.keys():
+        extra = {s for _, _, tier, seeds in forky.CATALOG[name]
+                 if tier is not None and tier <= max_tier for s in seeds}
+        if extra:
+            out[name] = sorted(set(out.get(name, [])) | extra)
     return out
 
 
