@@ -12,12 +12,23 @@ class LinkedTests(unittest.TestCase):
             old = {"label":"external","seeds":[number],"sales":[]}
             db = forky.merge({base:[old]}, sales)
             self.assertEqual(db, forky.merge(db,sales))
-            groups = db[base][:-1]
+            groups = [g for g in db[base][:-1] if g["url"] == forky.GUIDE_URLS[base]]
             self.assertEqual(old, db[base][-1])
             self.assertEqual(size,len({s for g in groups for s in g["seeds"]}))
             group = next(g for g in groups if number in g["seeds"])
             self.assertEqual(1,len(group["sales"]))
             self.assertEqual(forky.GUIDE_URLS[base],group["url"])
+
+    def test_blu_and_bubba(self):
+        new = forky.linked({}, {})
+        self.assertEqual(13, len(forky.BLU))
+        self.assertEqual(80, sum(len(g["seeds"]) for k in forky.BLU for g in new[k]))
+        self.assertEqual(33, sum(len(g["seeds"]) for groups in new.values()
+                                 for g in groups if g["url"] == forky.BUBBA_URL))
+        self.assertEqual(1, next(g["tier"] for g in new["MAC-10 | Case Hardened"] if 890 in g["seeds"]))
+        self.assertIsNone(new["MP9 | Cobalt Paisley"][0]["guide_tier"])
+        self.assertIs(new, forky.linked(new, {}))
+        self.assertTrue(all(0 <= n <= 1000 for k in forky.BLU for g in new[k] for n in g["seeds"]))
 
     def test_one_weekly_sale_short(self):
         now = 1800000000

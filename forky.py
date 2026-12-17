@@ -246,11 +246,77 @@ CATALOG["MAC-10 | Case Hardened"] = [
     ("Blue Gem T4", "", 4, (203, 839, 867, 721, 141, 679, 280, 741, 430, 220, 507, 714, 866, 979, 88, 753, 306, 283, 440, 768, 293, 704, 793, 173, 586, 372, 877, 332, 316, 923, 990, 612, 164, 159, 22, 13, 356, 837, 103, 958, 206, 128, 24, 623, 709, 314, 577, 451, 442, 617, 615, 806, 819, 533, 500, 560, 513, 804, 518, 785, 445, 425, 897, 342, 398, 61, 273, 456, 931, 32, 116, 282, 176, 59, 299, 618, 764, 838, 630, 928, 829, 191, 531, 443, 613, 256, 264, 275, 250, 367, 253, 830, 180, 792, 421, 455, 429, 466, 163, 489, 715, 373, 56, 52, 847, 919, 27, 632, 279, 904, 441, 162, 894, 499, 362, 655, 78, 859, 269, 873, 672, 569, 198, 968, 746, 67, 7, 462, 703, 506, 640, 136, 922, 143, 995, 650, 118, 926, 168, 982, 583, 747, 710, 917, 778, 749, 135, 371, 913,)),
 ]
 
+# CS2 Pattern Guides List (blu), Steam 3601330547. Только T1/T2 и отдельные
+# авторские примеры без тира. Отсутствие тира не означает T1.
+BLU = {
+    "P2000 | Oceanic": (3602198533, [("Синий", [864], []), ("Полоса", [857], [534]),
+                                    ("Буква M", [343], []), ("Сердце", [875], [])]),
+    "P250 | Ripple": (3601603834, [("Бирюзовый", [541], [275, 341, 362])]),
+    "Five-SeveN | Forest Night": (3599435872, [
+        ("Синее небо", [965], [250, 774, 323]), ("Ночной целик", [435], []),
+        ("Тёмный целик", [939], [572]), ("Светло-синий", [559], []),
+        ("Ночь", [542], [320, 799, 903]), ("Тёмный", [], [], [322])]),
+    "MAC-10 | Oceanic": (3601296847, [("Звезда", [279], [715, 225, 261, 292])]),
+    "MP9 | Cobalt Paisley": (3602777897, [("Три завитка", [], [], [508])]),
+    "PP-Bizon | Cobalt Halftone": (3602304841, [
+        ("Бирюзовый", [470], [62, 582]), ("Минимум бирюзового", [69], [121])]),
+    "Galil AR | Cold Fusion": (3599427126, [
+        ("Бирюзовый знак", [711], [25]), ("Тёмный знак", [777], [769]),
+        ("Светлый знак", [766], [608]), ("Несколько знаков", [], [], [718])]),
+    "M4A4 | Converter": (3598725256, [("Красный магазин", [597], [944, 108, 704])]),
+    "SG 553 | Night Camo": (3602732329, [("Чистый синий", [63], [998, 853])]),
+    "Negev | Terrain": (3598531656, [("Горизонтальные линии", [763], [326])]),
+    "Nova | Rain Station": (3602220976, [
+        ("Большой круг", [558], [703]), ("Малый круг", [970], [560]),
+        ("Несколько кругов", [487], [716]), ("Квадрат", [194], [973]),
+        ("Несколько квадратов", [588], [320]), ("Большие квадраты", [911], [417]),
+        ("Синий", [273], [488]), ("Чёрный шар", [201], [280, 568]),
+        ("Круг на спуске", [931], [739])]),
+    "Sawed-Off | Runoff": (3602144976, [("Blue Gem", [297], [651])]),
+    "SCAR-20 | Grotto": (3602669791, [
+        ("Квадрат над магазином", [806], [779]), ("Задний квадрат", [503], [596, 886]),
+        ("Квадрат в центре", [902], [555]), ("Светло-синий", [3], [162, 382])]),
+}
+
+for _base, (_id, _styles) in BLU.items():
+    GUIDE_URLS[_base] = f"https://steamcommunity.com/sharedfiles/filedetails/?id={_id}"
+    CATALOG[_base] = [
+        (f"{label} T{rank}" if rank < 3 else label, "", rank if rank < 3 else None, tuple(numbers))
+        for label, *tiers in _styles for rank, numbers in enumerate(tiers, 1) if numbers
+    ]
+
+BUBBA_URL = "https://steamcommunity.com/sharedfiles/filedetails/?id=3024847977"
+BUBBA = {
+    "AK-47 | Case Hardened": [661, 151, 955, 321, 387, 670, 179],
+    "Five-SeveN | Case Hardened": [278, 690],
+    "MAC-10 | Case Hardened": [95, 19, 251, 239, 295, 748, 890, 406, 807, 199, 831],
+    "★ Hydra Gloves | Case Hardened": [310, 829, 221, 71, 941, 632, 399, 392, 900, 773, 505],
+    "AWP | PAW": [41, 350, 420],
+    "Five-SeveN | Kami": [590, 909, 348, 662, 376, 411],
+    "Galil AR | Sandstorm": [583, 761, 555, 449],
+    "Glock-18 | Moonrise": [19, 31, 38, 58, 59, 66, 90, 95, 102, 109, 121, 137, 142, 165, 194, 224, 237, 268, 281, 302, 355, 385, 403, 448, 475, 484, 487, 509, 601, 617, 628, 630, 667, 694, 706, 737, 744, 769, 800, 837, 864, 913, 958, 986],
+}
+
+
+
+# Дополнения Bubba к другим источникам, без повторного присвоения тира.
+BUBBA_EXTRA = {
+    "MAC-10 | Case Hardened": ("Blue Gem T1", 1, (890,)),
+    "Five-SeveN | Kami": ("Kami", None, (348,)),
+    "Glock-18 | Moonrise": ("Звезда", None, (31, 38, 58, 59, 66, 90, 95, 102, 121,
+        137, 224, 268, 281, 355, 385, 448, 484, 601, 617, 628, 630, 667, 694, 706,
+        737, 744, 769, 837, 864, 913, 986)),
+}
+for _base, (_label, _tier, _seeds) in BUBBA_EXTRA.items():
+    CATALOG.setdefault(_base, []).append(("Bubba · " + _label, "bubba", _tier, _seeds))
+
+
 def linked(db, archive):
-    if all(any(g.get("url") == url for g in db.get(base, ())) for base, url in GUIDE_URLS.items()):
+    if (all(any(g.get("url") == url for g in db.get(base, ())) for base, url in GUIDE_URLS.items())
+            and all(any(g.get("url") == BUBBA_URL for g in db.get(base, ())) for base in BUBBA_EXTRA)):
         return db
     sales = (archive or {}).get("sales", {}).get("sales", {})
-    return merge(db, sales, only=GUIDE_URLS)
+    return merge(db, sales, only=GUIDE_URLS.keys() | BUBBA_EXTRA.keys())
 
 
 GUIDE_NOTES = {
@@ -307,6 +373,8 @@ def merge(db, sales_by_name, *, only=None):
                      "guide_tier": tier, "source": "forky", "url": GUIDE_URLS.get(base, GUIDE + "#" + section),
                      "publisher": ("CSGOSKINS.GG" if base.startswith("AWP | POP AWP") else "Steam" if base in GUIDE_URLS else "Forky"),
                      "seeds": list(seeds), "sales": []}
+            if section == "bubba":
+                group.update(url=BUBBA_URL, publisher="Steam · Bubba")
             notes = {str(s): GUIDE_NOTES[base, s] for s in seeds if (base, s) in GUIDE_NOTES}
             if notes:
                 group["notes"] = notes
@@ -333,4 +401,11 @@ def merge(db, sales_by_name, *, only=None):
         for group, evidence in groups:
             group["sales"] = [list(row) for row in sorted(evidence, key=lambda row: (row[6], row))]
         merged[base] = [group for group, _ in groups] + [g for g in existing if g.get("source") != "forky"]
+    for base, numbers in BUBBA.items():
+        if base not in merged:
+            continue
+        selected = set(numbers)
+        merged[base] = [dict(g, bubba=sorted(selected.intersection(g["seeds"])),
+                             bubba_url=BUBBA_URL) if selected.intersection(g["seeds"]) else g
+                        for g in merged[base]]
     return merged
