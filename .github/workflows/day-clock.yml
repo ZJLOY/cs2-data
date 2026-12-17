@@ -30,7 +30,7 @@ jobs:
             day_clock.py
             config.json
           sparse-checkout-cone-mode: false
-      - name: Select daytime or overnight collector
+      - name: Dispatch continuous collector
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

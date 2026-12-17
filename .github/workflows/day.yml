@@ -9,7 +9,7 @@ on:
         type: boolean
         default: false
       force:
-        description: "Собрать сейчас, даже в часы ночного сборщика"
+        description: "Пропустить интервал между проходами"
         type: boolean
         default: false
 

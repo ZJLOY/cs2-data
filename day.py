@@ -324,7 +324,7 @@ def main():
     if not isinstance(state, dict):
         sys.exit("Missing or invalid day_state.json")
     if "--force" not in sys.argv and not day_clock.due(now, CFG, state):
-        print("Skipped: outside daytime window or previous run started less than 25 minutes ago")
+        print("Skipped: cooldown or legacy window")
         return
     state["day_started"] = int(now.timestamp())
     if not KEY:
@@ -412,8 +412,11 @@ def main():
     base_limit = int(CFG["day_cf_requests"])
     t = time.time()
     window_runs = state.setdefault("window_trial", [])
+    # Reserve six fast calls per 10 minutes and two cloud experiments (4 each).
+    listing_quota = day_clock.Quota(pc_reserve(None,t) + 8)
+    history_quota = day_clock.Quota(CFG["reserve"])
     lots, info = cfround.run(deal, KEY, wanted, pat_names, pat_db, cbase, v30,
-                             rate, state, max_requests=base_limit, reserve=pc_reserve,
+                             rate, state, max_requests=base_limit, reserve=listing_quota,
                              history=data["sales"], asks=mk.get("csfloat"))
     lots_ts = int(time.time())
     print(f"  за {time.time() - t:.0f} с")
@@ -477,7 +480,7 @@ def main():
     prior_sales=data["sales"].copy()
     attempted = set()
     done, got, left = harvest.collect_sales(data, due, deadline, int(CFG.get("day_sales_max", 200)),
-                                            attempted=attempted, use_remaining=True,
+                                            attempted=attempted, use_remaining=True, quota=history_quota,
                                             audit_order=audit_order,protected=set(priority)|set(external),
                                             liquidity=dict(patterns=pat_db,reserved=pattern_first,
                                                            checks=checks,labels=liquidity_labels))
@@ -492,9 +495,9 @@ def main():
     middle_names.update(n for n,v in external.items() if v["offers"] and 5 <= v["offers"][0][0] < 30)
     print(f"Общая очередь: запросов {external_requests}, обновлено наименований {external_updated}")
     pending = sum(data["fetched"].get(name, 0) < t_now for name in ready)
-    pc_floor = pc_reserve(info.get("reset"),time.time())
-    reserve = pc_floor
-    bonus_budget, bonus_reason = bonus_listing_budget(info, left, pending, base_limit, CFG["reserve"], deadline, reserve)
+    pc_floor = listing_quota.base
+    reserve = listing_quota.floor
+    bonus_budget, bonus_reason = bonus_listing_budget(info, left, pending, base_limit, history_quota.floor, deadline, reserve)
     base_listing_left = info["left"]
     bonus_attempted = bonus_succeeded = 0
     if bonus_budget:
@@ -546,7 +549,7 @@ def main():
     except Exception as exc:
         lab={"status":"error","error":type(exc).__name__}
     state["queue_audits"]=(state.get("queue_audits",[])+[dict(ts=t_now,patterns=pattern_audit,lab=lab)])[-500:]
-    extra=harvest.coverage(data,intervals,attempted,left,deadline,patterns=pat_names,catalog=pat_db)
+    extra=harvest.coverage(data,intervals,attempted,left,deadline,quota=history_quota,patterns=pat_names,catalog=pat_db)
     exact_seed=harvest.exact_seed_yield(pat_db,prior_sales,data["sales"],attempted)
     done,got,left=done+extra["updated"],got+extra["added"],extra["remaining"]
     save("day_state.json", state)
@@ -562,6 +565,7 @@ def main():
     json.dump({"updated": now.strftime("%Y-%m-%d %H:%M МСК"), "lots": sum(map(len, lots.values())),
                "pattern_bonus_requests": bonus_attempted, "cf_requests": total_listings, "cf_base_requests": info["requests"],
                "liquid_scan":info.get("liquid_scan"),"history_lab":lab,"coverage":extra,"pattern_audit":pattern_audit,
+               "quota": {"listings":listing_quota.summary(), "history":history_quota.summary()},
                "exact_seed":exact_seed,"pc_listing_reserve": pc_floor, "cf_base_remaining": base_listing_left, "cf_listing_remaining": info["left"],
                "cf_bonus_budget": bonus_budget, "cf_bonus_requests": bonus_attempted,
                "cf_bonus_succeeded": bonus_succeeded, "cf_bonus_reason": bonus_reason,

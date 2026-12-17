@@ -1,4 +1,4 @@
-"""Moscow daytime window and shared cooldown for cloud and local dispatches."""
+"""Cloud cadence, paced API budgets and legacy local backup windows."""
 from datetime import datetime, timedelta, timezone
 import json
 import sys
@@ -15,7 +15,7 @@ def daytime(now, cfg):
 
 
 def due(now, cfg, state):
-    return daytime(now, cfg) and now.timestamp() - state.get("day_started", 0) >= MIN_INTERVAL
+    return (cfg.get("continuous") or daytime(now, cfg)) and now.timestamp() - state.get("day_started", 0) >= MIN_INTERVAL
 
 
 def night_allowed(now, cfg):
@@ -33,7 +33,7 @@ def night_allowed(now, cfg):
 
 
 def night_due(now, cfg, previous, backup=False):
-    if not night_allowed(now, cfg)[0]:
+    if not cfg.get("continuous") and not night_allowed(now, cfg)[0]:
         return False
     started = previous.get("night_started")
     if started is None:
@@ -45,9 +45,54 @@ def night_due(now, cfg, previous, backup=False):
 
 
 def route(now, cfg):
-    if daytime(now, cfg):
+    if cfg.get("continuous") or daytime(now, cfg):
         return "day"
     return "harvest" if night_allowed(now, cfg)[0] else "skip"
+
+
+class Quota:
+    """Hold back the next pass's share until reset. Anchor to the first response,
+    not to each declining balance. Later responses may only tighten this pass.
+    """
+    def __init__(self, floor, *, auxiliary=False):
+        self.base = floor
+        self.auxiliary = auxiliary
+        self.floor = floor
+        self.first = self.reset = self.limit = None
+        self.used = 0
+
+    def observe(self, remaining, reset, now):
+        self.used += 1
+        if remaining is None:
+            self.limit = self.used
+            return
+        if self.first is None:
+            self.first = remaining
+            try:
+                self.reset = int(reset)
+            except (TypeError, ValueError):
+                self.reset = 0
+            seconds = self.reset - int(now)
+            # If no reset header is available, plan for one more half-hour pass.
+            periods = (seconds + 1799)//1800 if 0 < seconds <= 86400 else 2
+            divisor = max(periods, 4 if self.auxiliary else 1)
+            available = max(0, remaining + 1 - self.base)
+            self.limit = max(1, available // divisor)
+            self.floor = max(self.base, remaining + 1 - self.limit)
+        if remaining <= self.floor:
+            self.limit = min(self.limit, self.used)
+
+    def __call__(self, reset, now):
+        if self.exhausted():
+            return 10**12
+        return self.floor
+
+    def exhausted(self):
+        return self.limit is not None and self.used >= self.limit
+
+    def summary(self):
+        return dict(first=self.first, reset=self.reset, floor=self.floor,
+                    limit=self.limit, requests=self.used)
 
 
 if __name__ == "__main__":

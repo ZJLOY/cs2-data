@@ -76,7 +76,7 @@ def get_json(url, headers=None):
 # ---------- когда можно собирать ----------
 
 def allowed(now):
-    return day_clock.night_allowed(now, CFG)
+    return (True, "") if CFG.get("continuous") else day_clock.night_allowed(now, CFG)
 
 
 # ---------- список предметов ----------
@@ -132,7 +132,7 @@ def pattern_targets(bases, max_tier):
     return out
 
 
-def hunt(items, idx, max_requests, *, in_window=None, rotation=None, reserve=None):
+def hunt(items, idx, max_requests, *, in_window=None, rotation=None, reserve=None, quota=None):
     """Охота за номерами: лоты редких номеров на всём CSFloat — один запрос на скин по всем его номерам.
     [[название, цена $, float, номер, id лота, ссылка осмотра, когда выставлен, оценка CSFloat $]]"""
     lots, done, left = [], 0, None
@@ -144,7 +144,7 @@ def hunt(items, idx, max_requests, *, in_window=None, rotation=None, reserve=Non
     for base, seeds in targets[start:] + targets[:start]:
         if in_window is not None and not in_window():
             break
-        if done >= max_requests or (left is not None and left <= reserve):
+        if (quota and quota.exhausted()) or done >= max_requests or (left is not None and left <= reserve):
             break
         visited += 1
         if base not in idx:  # номера скина ещё не знаем — узнаём по одному лоту любого износа
@@ -157,6 +157,8 @@ def hunt(items, idx, max_requests, *, in_window=None, rotation=None, reserve=Non
                     {"market_hash_name": name, "limit": 1, "type": "buy_now"}), {"Authorization": KEY})
                 if h.get("x-ratelimit-remaining") is not None:
                     left = int(h["x-ratelimit-remaining"])
+                if quota:
+                    quota.observe(left if h.get("x-ratelimit-remaining") is not None else None,h.get("x-ratelimit-reset"),time.time())
                 it0 = ((d0.get("data") if isinstance(d0, dict) else d0) or [{}])[0].get("item") or {}
                 if it0.get("def_index") is not None and it0.get("paint_index"):
                     idx[base] = [it0["def_index"], it0["paint_index"]]
@@ -170,7 +172,7 @@ def hunt(items, idx, max_requests, *, in_window=None, rotation=None, reserve=Non
         # номера — пачками по hunt_chunk; если CSFloat отклонит пачку (400), делим её пополам
         chunks = [seeds[i:i + CFG["hunt_chunk"]] for i in range(0, len(seeds), CFG["hunt_chunk"])]
         limited = False
-        while chunks and done < max_requests and not (left is not None and left <= reserve):
+        while chunks and done < max_requests and not (quota and quota.exhausted()) and not (left is not None and left <= reserve):
             if in_window is not None and not in_window():
                 break
             part = chunks.pop(0)
@@ -196,7 +198,9 @@ def hunt(items, idx, max_requests, *, in_window=None, rotation=None, reserve=Non
             try:
                 left = int(h.get("x-ratelimit-remaining"))
             except (TypeError, ValueError):
-                pass
+                left = None
+            if quota:
+                quota.observe(left,h.get("x-ratelimit-reset"),time.time())
             succeeded += 1
             for x in (d.get("data") if isinstance(d, dict) else d) or []:
                 it = x.get("item") or {}
@@ -277,6 +281,7 @@ def csfloat_sales(name):
         left = int(h.get("x-ratelimit-remaining"))
     except (TypeError, ValueError):
         left = None
+    out.reset = h.get("x-ratelimit-reset")
     return out, left, di
 
 
@@ -329,7 +334,7 @@ def urgent_order(data, names, protected, now):
     return order
 
 
-def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_remaining=False, in_window=None, protected=(), bonus=False, audit_order=None, liquidity=None):
+def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_remaining=False, in_window=None, protected=(), bonus=False, audit_order=None, liquidity=None, quota=None):
     """Скачивает продажи CSFloat по названиям (по порядку), пока есть время и запросы; дописывает в data.
     Возвращает (обновлено предметов, новых продаж, осталось запросов)."""
     fetched, t_now = data.setdefault("fetched", {}), int(time.time())
@@ -344,6 +349,7 @@ def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_re
         ready = liquidity_queue.mix(list(ready), data["sales"], now=t_now, **liquidity)
     for attempt, n in enumerate(ready):
         if (time.time() >= deadline or (in_window is not None and not in_window())
+                or (quota is not None and quota.exhausted())
                 or (left is not None and left <= CFG["reserve"])
                 or (attempt >= max_requests and (not use_remaining or left is None))):
             break
@@ -354,6 +360,8 @@ def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_re
         arm = ("coverage",None) if bonus else ("production",None)
         try:
             rows, left, di = csfloat_sales(n)
+            if quota is not None:
+                quota.observe(left, getattr(rows, "reset", None), time.time())
             if di:
                 data.setdefault("idx", {})[pattern_base(n)] = di
         except RateLimited:
@@ -365,6 +373,8 @@ def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_re
             print(f"  {n}: {str(e)[:80]}")
             sale_audit.record(data,n,None,prev,0,arm,time.time())
             retry_after[n] = t_now + 3600
+            if quota is not None:
+                quota.observe(None,None,time.time())
             left = None
             time.sleep(CFG["pause_s"])
             continue
@@ -452,8 +462,10 @@ def exact_seed_yield(catalog, before, sales, requested):
             "premium_sales_per_100": round(100 * premium / requests, 2) if requests else None}
 
 
-def coverage(data, universe, attempted, left, deadline, in_window=None, *, patterns=(), catalog=None):
+def coverage(data, universe, attempted, left, deadline, in_window=None, *, patterns=(), catalog=None, quota=None):
     info=dict(requests=0,updated=0,added=0,before=left,remaining=left)
+    if quota is not None and quota.exhausted():
+        return info
     if (left is None and attempted) or (left is not None and left<=CFG["reserve"]):
         return info
     patterns=set(patterns)
@@ -467,7 +479,7 @@ def coverage(data, universe, attempted, left, deadline, in_window=None, *, patte
     previous = {n: data["sales"].get(n, ()) for n in targets} if catalog else {}
     used=set()
     done,got,remain=collect_sales(data,targets,deadline,1,attempted=used,use_remaining=True,
-                                  in_window=in_window,bonus=True)
+                                  in_window=in_window,bonus=True,quota=quota)
     info["pattern_requests"]=len(used & patterns)
     info["pattern_added"]=sum(len(data["sales"].get(n,()))-before[n] for n in used & patterns)
     if catalog:
@@ -548,6 +560,7 @@ def main():
     in_window = None if "--force" in sys.argv else lambda: allowed(datetime.now(MSK))[0]
     attempted = set()
     deadline = time.time() + CFG["time_budget_s"]
+    history_quota = day_clock.Quota(CFG["reserve"], auxiliary=True)
     if CFG.get("hunt") and (in_window is None or in_window()):
         data["hunt_requests"], data["hunt_succeeded"] = 0, 0
         data["hunt_remaining"] = None
@@ -559,14 +572,14 @@ def main():
             return time.time() < hunt_deadline and (in_window is None or in_window())
         reserve = CFG["reserve"] + CFG.get("night_history_reserve", 40)
         lots = hunt(items, data.setdefault("idx", {}), CFG["hunt_max_requests"],
-                    in_window=hunt_window, rotation=data, reserve=reserve)
+                    in_window=hunt_window, rotation=data, reserve=reserve, quota=day_clock.Quota(reserve, auxiliary=True))
         json.dump({"ts": t_now, "lots": lots}, open("hunt.json", "w", encoding="utf-8"), ensure_ascii=False)
     done, got, left = collect_sales(data, due, deadline, CFG["max_requests"],
-                                    attempted=attempted, use_remaining=True, in_window=in_window,
+                                    attempted=attempted, use_remaining=True, in_window=in_window, quota=history_quota,
                                     liquidity=dict(patterns={},reserved=set(items["patterns"]),checks={},labels={}))
     pending = max(0,len(due)-done)
     extra = coverage(data, intervals, attempted, left, deadline, in_window,
-                     patterns=items["patterns"], catalog=catalog)
+                     patterns=items["patterns"], catalog=catalog, quota=history_quota)
     exact_seed = exact_seed_yield(catalog, prior_sales, data["sales"], attempted)
     done,got,left = done+extra["updated"],got+extra["added"],extra["remaining"]
     keep = t_now - CFG["keep_days"] * 86400

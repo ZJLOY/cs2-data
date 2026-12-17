@@ -1,19 +1,13 @@
-# Сбор истории продаж CSFloat в неактивные часы владельца. Время в cron — UTC (Москва = UTC+3).
-# Результат — в релизе "data": sales.json.gz (продажи), items.json (список предметов), status.json.
+# Дополнительный сбор редких номеров, расширенной истории и очистка архива.
 name: harvest
 
 on:
   schedule:
-    - cron: "25 21-23 * * *"   # каждый день 00:25–02:25 МСК
-    - cron: "25 0-2 * * *"     # каждый день 03:25–05:25 МСК
-    - cron: "25 3-12 * * 1,5"  # пн, пт 06:25–15:25 МСК
-    - cron: "25 3-8 * * 2,4"   # вт, чт 06:25–11:25 МСК
-    - cron: "25 3-7 * * 3"     # ср    06:25–10:25 МСК
-    - cron: "47 0-13,21-23 * * *"  # резерв; скрипт проверяет ночное окно и свежесть архива
+    - cron: "05 * * * *"
   workflow_dispatch:
     inputs:
       force:
-        description: "Собрать сейчас, даже в свободные часы"
+        description: "Пропустить интервал между дополнительными проходами"
         type: boolean
         default: false
       backup:
@@ -45,7 +39,7 @@ jobs:
       - name: Проверить окно и время предыдущего сбора
         id: plan
         env:
-          BACKUP: ${{ github.event.schedule == '47 0-13,21-23 * * *' || inputs.backup }}
+          BACKUP: ${{ inputs.backup }}
         run: |
           python -c "from pc_merge import recover; recover(['status.json','sales.json.gz','items.json','hunt.json'])"
           for delay in 0 5 15; do

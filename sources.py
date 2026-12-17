@@ -976,6 +976,8 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
                 if require_quota or callable(reserve):
                     info["left"] = None
                     stop = True
+            if hasattr(reserve, "observe"):
+                reserve.observe(info["left"], info["reset"], time.time())
             try:
                 d = json.loads(raw)
             except ValueError:
