@@ -2,12 +2,17 @@ name: day-clock
 
 on:
   workflow_dispatch:
+    inputs:
+      lab_only:
+        description: "Test dispatch without starting another clock"
+        type: boolean
+        default: false
   schedule:
     - cron: "17 * * * *"  # recover after cancellation or missed dispatch
 
 # At most one timer and one pending wakeup. No lock on harvest while waiting.
 concurrency:
-  group: day-clock
+  group: ${{ inputs.lab_only && 'lab-check' || 'day-clock' }}
   cancel-in-progress: false
 
 permissions:
@@ -16,9 +21,26 @@ permissions:
 
 jobs:
   lab:
+    if: github.ref == 'refs/heads/main'
     permissions: {}
-    uses: ./.github/workflows/lab-tick.yml
+    environment: lab-dispatch
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Request comparison
+        env:
+          GH_TOKEN: ${{ secrets.LAB_DISPATCH_TOKEN }}
+          TARGET: ${{ secrets.LAB_TARGET }}
+        run: |
+          if [[ -z "$GH_TOKEN" || -z "$TARGET" ]]; then
+            echo "::error::Check lab-dispatch environment secrets"
+            exit 1
+          fi
+          gh api --silent --method POST "repos/$TARGET/actions/workflows/cloud-lab.yml/dispatches" \
+            -f ref=main -F 'inputs[clock]=true'
+          echo "Comparison requested"
   tick:
+    if: ${{ !inputs.lab_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     outputs:
@@ -51,7 +73,7 @@ jobs:
           gh workflow run "$workflow" -R "$GITHUB_REPOSITORY" --ref main
   next:
     needs: tick
-    if: always() && needs.tick.outputs.started != '' && !cancelled()
+    if: always() && !inputs.lab_only && needs.tick.outputs.started != '' && !cancelled()
     environment: day-clock
     runs-on: ubuntu-latest
     timeout-minutes: 3
