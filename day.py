@@ -465,8 +465,9 @@ def main():
     t = time.time()
     window_runs = state.setdefault("window_trial", [])
     # Reserve six fast calls per 10 minutes and two cloud experiments (4 each).
-    listing_quota = day_clock.Quota(pc_reserve(None,t) + 8,
-        reserve_fn=lambda reset, now: pc_reserve(reset, now) + 8)
+    margin = max(0, min(30, int(state.get("listing_margin", 0))))
+    listing_quota = day_clock.Quota(pc_reserve(None,t) + 8 + margin,
+        reserve_fn=lambda reset, now: pc_reserve(reset, now) + 8 + margin)
     history_quota = day_clock.Quota(CFG["reserve"])
     lots, info = cfround.run(deal, KEY, wanted, pat_names, pat_db, cbase, v30,
                              rate, state, max_requests=base_limit, reserve=listing_quota,
@@ -606,6 +607,12 @@ def main():
     extra=harvest.coverage(data,intervals,attempted,left,deadline,quota=history_quota,patterns=pat_names,catalog=pat_db)
     exact_seed=harvest.exact_seed_yield(pat_db,prior_sales,data["sales"],attempted)
     done,got,left=done+extra["updated"],got+extra["added"],extra["remaining"]
+    listing_status = day_clock.listing_result(info, state)
+    if listing_status["listing_skip"]:
+        print("::warning::No fresh CSFloat listings, retaining previous timestamp. Reason " +
+              listing_status["listing_skip"])
+    elif listing_status["listing_limited"]:
+        print("::warning::CSFloat quota reached during the listing pass")
     save("day_state.json", state)
     data["updated"] = t_now
     save("sales.json.gz", data)
@@ -616,7 +623,7 @@ def main():
           f"групп с продажами CSFloat {sum(bool(g['sales']) for g in guide_groups)}")
     print(f"Продажи CSFloat: обновлено предметов {done}, новых продаж {got}; в очереди {pending}; "
           f"осталось запросов {left}")
-    json.dump({"updated": now.strftime("%Y-%m-%d %H:%M МСК"), "lots": sum(map(len, lots.values())),
+    json.dump({**listing_status, "updated": now.strftime("%Y-%m-%d %H:%M МСК"), "lots": sum(map(len, lots.values())),
                "pattern_bonus_requests": bonus_attempted, "cf_requests": total_listings, "cf_base_requests": info["requests"],
                "liquid_scan":info.get("liquid_scan"),"history_lab":lab,"coverage":extra,"pattern_audit":pattern_audit,
                "quota": {"listings":listing_quota.summary(), "history":history_quota.summary()},

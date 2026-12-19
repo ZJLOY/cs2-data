@@ -949,6 +949,7 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
                 raw, h = http_get(f"https://csfloat.com/api/v1/listings?{q}", headers={"Authorization": api_key},
                                   retries=1 if require_quota else 2, timeout=min(40, remaining_time))
             except RateLimited:
+                info["rate_limited"] = True
                 log("  CSFloat ограничил запросы — остальное в следующий раз")
                 if require_quota or callable(reserve):
                     info["left"] = None

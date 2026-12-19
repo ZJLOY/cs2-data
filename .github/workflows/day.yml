@@ -60,3 +60,17 @@ jobs:
           files=""
           for f in sales.json.gz cf_lots.json day_state.json pat_db.json.gz day_status.json; do [ -f "$f" ] && files="$files $f"; done
           gh release upload data $files --clobber
+
+      - name: Check listing and sales coverage after publication
+        if: inputs.history_only != true && hashFiles('day_status.json') != ''
+        run: |
+          python - <<'PY'
+          import json, os
+          with open('day_status.json') as f:
+              row = json.load(f)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
+              print(f"Listings {row['lots']} · successful calls {row['cf_base_requests']} · "
+                    f"new sales {row['new_sales']} · history queue {row['history_pending']}", file=f)
+          if row.get('listing_skip'):
+              raise SystemExit('History published. No new listings this pass (' + row['listing_skip'] + ')')
+          PY

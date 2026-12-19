@@ -97,3 +97,17 @@ class Continuous(TestCase):
             done,_,_=harvest.collect_sales({"sales":{}},["a","b"],time.time()+300,200,
                                          use_remaining=True,quota=clock.Quota(40))
             self.assertEqual(done,1)
+
+
+class TestListingStatus(TestCase):
+    def test_limit_and_recovery(self):
+        state = {}
+        self.assertEqual(clock.listing_result({"requests":0},state)["listing_skip"],"no_response")
+        for _ in range(5):
+            r=clock.listing_result({"requests":0,"rate_limited":True},state)
+            self.assertEqual(r["listing_skip"],"rate_limit")
+        self.assertEqual(state["listing_margin"],30)
+        self.assertFalse(clock.listing_result({"requests":1,"rate_limited":True},state)["listing_skip"])
+        for _ in range(20):
+            clock.listing_result({"requests":3},state)
+        self.assertEqual(state["listing_margin"],0)

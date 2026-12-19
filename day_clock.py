@@ -50,6 +50,19 @@ def route(now, cfg):
     return "harvest" if night_allowed(now, cfg)[0] else "skip"
 
 
+def listing_result(info, state):
+    limited = bool(info.get("rate_limited"))
+    skip = "" if info.get("requests") else ("rate_limit" if limited else "no_response")
+    # Keep a wider margin after contention, release gradually on clean passes.
+    margin = max(0, min(30, int(state.get("listing_margin", 0))))
+    if limited:
+        margin = min(30, margin + 10)
+    elif not skip:
+        margin = max(0, margin - 2)
+    state["listing_margin"] = margin
+    return dict(listing_limited=limited, listing_skip=skip, listing_margin=margin)
+
+
 class Quota:
     """Hold back the next pass's share until reset. Anchor to the first response,
     not to each declining balance. Later responses may only tighten this pass.
