@@ -15,6 +15,9 @@ permissions:
   actions: write
 
 jobs:
+  lab:
+    permissions: {}
+    uses: ./.github/workflows/lab-tick.yml
   tick:
     runs-on: ubuntu-latest
     timeout-minutes: 3
