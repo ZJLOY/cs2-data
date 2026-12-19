@@ -1,0 +1,29 @@
+name: Public market snapshots
+on: workflow_dispatch
+permissions:
+  contents: write
+concurrency: market-snapshots
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            market_snapshot.py
+            books-public.pem
+          sparse-checkout-cone-mode: false
+      - run: python3 -m pip install -q cryptography ijson
+      - run: python3 market_snapshot.py
+      - name: Save sealed observations
+        if: always() && hashFiles('book-??.bin') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for f in book-??.bin; do
+            [[ "$f" =~ ^book-[01][0-9]\.bin$ ]] || exit 1
+            gh release upload books "$f" --clobber
+          done
