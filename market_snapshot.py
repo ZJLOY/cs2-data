@@ -35,7 +35,7 @@ def listing(name, price, wear, seed, stickers, lot, chance):
 
 
 def lis():
-    with urlopen(Request(LIS,headers={'Accept-Encoding':'gzip'}),timeout=70) as r:
+    with urlopen(Request(LIS,headers={'User-Agent':'Mozilla/5.0 (cs2-skin-tracker)','Accept-Encoding':'gzip'}),timeout=70) as r:
         src = gzip.GzipFile(fileobj=r) if r.headers.get('Content-Encoding')=='gzip' else r
         for item in ijson.items(src,'items.item',use_float=True):
             if not item.get('unlock_at'):
