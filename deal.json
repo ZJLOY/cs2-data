@@ -1,7 +1,7 @@
 {
  "filters": {
   "min_price": 1,
-  "max_price": 100,
+  "max_price": 300,
   "min_volume_30d": 30,
   "top": 50
  },
@@ -11,7 +11,7 @@
   "Market.CSGO",
   "CSFloat"
  ],
- "patterns_max_price_rub": 15000,
+ "patterns_max_usd": 300,
  "pattern_refresh_days": 3,
  "rub_markup": 0.021,
  "csfloat_lots_items": 40,

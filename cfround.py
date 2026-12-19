@@ -75,7 +75,7 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
     core, rest = ranked[:n_core], ranked[n_core:]
     chunk, c_start = _turn(rest, n_cf - n_core, state, "cf_rot")
     liq = [] if cfg.get("csfloat_liquid_search") else core + chunk
-    p_budget = (cfg.get("patterns_max_price_rub") or 10 ** 9) / rate
+    p_budget = (cfg.get("patterns_max_usd") or (cfg.get("patterns_max_price_rub") or 10 ** 9) / rate)
     p_all = sorted((n for n in pat_names if n not in liq and cbase(n) and cbase(n) <= p_budget), key=by_vol)
     pn, p_start = _turn(p_all, int(cfg.get("csfloat_lots_pattern_items", 30)), state, "cf_prot")
     # Поиск минимального float выключен вместе с экспериментом.

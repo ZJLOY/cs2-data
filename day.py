@@ -432,11 +432,11 @@ def main():
           + f" — за {time.time() - t0:.0f} с")
 
     # цены редких паттернов — раз в pattern_refresh_days дней (или когда поменялся бюджет)
-    budget_key = f"{deal.get('patterns_max_price_rub')}|v2"
+    budget_key = (f"usd:{deal.get('patterns_max_usd')}|v3" if deal.get("patterns_max_usd") else f"{deal.get('patterns_max_price_rub')}|v2")
     if (not pat.get("db") or pat.get("budget") != budget_key
             or time.time() - pat.get("ts", 0) > deal.get("pattern_refresh_days", 3) * 86400):
         t = time.time()
-        budget = (deal.get("patterns_max_price_rub") or 10 ** 9) / rate
+        budget = (deal.get("patterns_max_usd") or (deal.get("patterns_max_price_rub") or 10 ** 9) / rate)
         cheap = {}
         for n, r in sp.items():
             if r.get("min_price"):
@@ -477,7 +477,7 @@ def main():
     # История CSFloat: активные лоты с потенциальной прибылью, редкие паттерны, затем обычная ротация.
     data.setdefault("fetched", {})
     t_now, every = int(time.time()), float(CFG.get("day_sales_hours", 6)) * 3600
-    budget = (deal.get("patterns_max_price_rub") or 10 ** 9) / rate
+    budget = (deal.get("patterns_max_usd") or (deal.get("patterns_max_price_rub") or 10 ** 9) / rate)
     long_evidence, short_evidence = {}, {}
     pattern_priority = priority_sales({name: lis_lots[name] for name in lis_names & lis_lots.keys()},
                                       lots, pat_db, data["fetched"], t_now, every, budget,

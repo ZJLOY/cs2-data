@@ -550,10 +550,12 @@ def main():
         with gzip.open("pat_db.json.gz", "rt", encoding="utf-8") as file:
             catalog = json.load(file).get("db", {})
     prior_sales = data["sales"].copy()
-    if (not items or time.time() - items.get("ts", 0) > CFG["list_refresh_hours"] * 3600
+    limits = [CFG["liquid"]["max_price"], CFG["patterns_max_usd"]]
+    if (not items or items.get("price_limits") != limits or time.time() - items.get("ts", 0) > CFG["list_refresh_hours"] * 3600
             or (CFG.get("hunt") and "targets" not in items)):
         try:
             items = build_items()
+            items["price_limits"] = limits
             json.dump(items, open("items.json", "w", encoding="utf-8"), ensure_ascii=False)
         except Exception as e:
             print("Список не обновился:", str(e)[:150])
