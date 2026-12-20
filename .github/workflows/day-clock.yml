@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       lab_only:
-        description: "Test dispatch without starting another clock"
+        description: "Check daily and comparison dispatch without starting another clock"
         type: boolean
         default: false
   schedule:
@@ -37,7 +37,41 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
+      - name: Recover missing daily workflows
+        env:
+          GH_TOKEN: ${{ secrets.LAB_DISPATCH_TOKEN }}
+          TARGET: ${{ secrets.LAB_TARGET }}
+        run: |
+          python3 - <<'PY'
+          import datetime as dt, json, os, subprocess
+          now = dt.datetime.now(dt.timezone(dt.timedelta(hours=3)))
+          base = 'repos/' + os.environ['TARGET'] + '/actions/workflows/'
+          def api(*args):
+              result = subprocess.run(['gh','api',*args],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=12)
+              if result.returncode: raise SystemExit('Daily check failed')
+              return result.stdout
+          for key,h,m,span in [('float-evaluation',6,12,17),('collect',7,20,5),
+                               ('collect',12,20,5),('collect',17,20,140/60),
+                               ('lis',19,40,6),('collect',21,10,8)]:
+              start = now.replace(hour=h,minute=m,second=0,microsecond=0)
+              if start>now:
+                  start -= dt.timedelta(days=1)
+              if not 600 <= (now-start).total_seconds() < span*3600:
+                  continue
+              endpoint = base + key + '.yml/'
+              since = start.astimezone(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+              runs = json.loads(api('--method','GET',endpoint+'runs','-f','branch=main',
+                                    '-f','created=>='+since,'-F','per_page=100'))['workflow_runs']
+              tag = start.strftime('%Y%m%d-%H%M')
+              titles = {key+' / '+tag, key+f' / {m} {h-3} * * *'}
+              if any(key=='float-evaluation' or r['display_title'] in titles for r in runs):
+                  continue
+              extra = [] if key=='float-evaluation' else ['-f','inputs[slot]='+tag]
+              api('--silent','--method','POST',endpoint+'dispatches','-f','ref=main',*extra)
+              print('Daily workflow requested')
+          PY
       - name: Request comparison
+        if: always() && !cancelled()
         env:
           GH_TOKEN: ${{ secrets.LAB_DISPATCH_TOKEN }}
           TARGET: ${{ secrets.LAB_TARGET }}

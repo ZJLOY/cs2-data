@@ -15,5 +15,29 @@ class QueueTests(unittest.TestCase):
         due=["pattern"]+items
         actual,pins=reserve_external(due,items,checks,sales,{},now,{items[2]:now+5},cfg)
         self.assertEqual(pins,items[3:5])
-        self.assertEqual(actual[:3],pins+["pattern"])
+        self.assertEqual([actual[0],actual[5]],pins)
+        self.assertEqual(actual[1],"pattern")
         self.assertCountEqual(due,actual)
+
+    def test_external_retry_and_quota_order(self):
+        names = ["retry","a","b","unstable"]
+        checks = {n:[((1,True,0,3,"unstable" if n=="unstable" else "weekly"),
+                      [10,.17,22,[],1,"Market.CSGO"])] for n in names}
+        original = ["pattern"]+list("cdef")+names
+        order,pins = reserve_external(original,names,checks,{}, {},10,{"retry":11},{})
+        self.assertEqual(pins,["a","b"])
+        self.assertEqual(order[:6],["a","pattern","c","d","e","b"])
+        self.assertCountEqual(original,order)
+
+    def test_observations(self):
+        import external_audit as audit
+        state={}
+        audit.record(state,100,{"lis":5})
+        self.assertEqual(audit.record(state,220,{"lis":0})["lis"]["age_seconds"],120)
+        item=dict(attempted=True,updated=True,offers=[[10,.17,22,"1",key] for key in ("Lis-Skins","Market.CSGO")])
+        for now in (100,200,604901):
+            audit.measure(state,now,{"x":item}, {}, {}, {}, {}, ["x"], ["x","pattern"], {"pattern"})
+        week=state["external_week"]
+        self.assertEqual(week["rounds"],2)
+        for key in ("Lis-Skins","Market.CSGO"):
+            self.assertEqual(week["totals"][key]["requests"],2)

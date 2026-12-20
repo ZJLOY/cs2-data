@@ -242,7 +242,19 @@ def reserve_external(due, external, checks, sales, catalog, now, retry, deal, li
         if best:
             ranked.append((-best,name))
     selected = [n for _,n in sorted(ranked)[:limit]]
-    return list(dict.fromkeys(selected+due)), selected
+    # Fall back to the best pending external offers, respecting retry and freshness.
+    for name in external:
+        if len(selected)>=limit: break
+        if name in selected or retry.get(name,0)>now or name.startswith("Souvenir "): continue
+        if any(score[3]>0 and score[-1]!="unstable" and len(row)>5
+               for score,row in checks.get(name,())):
+            selected.append(name)
+    order = [n for n in dict.fromkeys(due) if n not in selected]
+    # The second offer can only consume a sixth call if the live quota allows it.
+    if len(selected)==2 and len(order)>=4:
+        order.insert(4,selected[1])
+        return selected[:1]+order, selected
+    return selected+order, selected
 
 
 def insert_external_history(due, external, patterns, active=None, *, values=None):
@@ -502,6 +514,7 @@ def main():
     checks = {}
     external = external_history({**deal,"_queue_recheck":True}, {"Lis-Skins": lis_lots, "Market.CSGO": mc_lots}, sp, data, seeds,
                                pattern_first, t_now, min(every, 3600),checks=checks)
+    source_counts = {"Lis-Skins":len(lis_lots), "Market.CSGO":len(mc_lots)}
     del lis_lots, mc_lots
     rare_seeds = {name: seeds[rules.pattern_base(name)] for name in active_skins if rules.pattern_base(name) in seeds}
     float_rules = {**deal, "_queue_recheck":True, "float_confirm_min_usd": deal.get("external_float_confirm_min_usd", 2)}
@@ -613,6 +626,15 @@ def main():
               listing_status["listing_skip"])
     elif listing_status["listing_limited"]:
         print("::warning::CSFloat quota reached during the listing pass")
+    import external_audit
+    source_counts.update({"CSFloat listings":sum(map(len,lots.values())) if info["requests"] else 0,
+                          "CSFloat history":done})
+    freshness = external_audit.record(state,t_now,source_counts)
+    try:
+        external_audit.measure(state,t_now,external,prior_sales,data["sales"],pat_db,deal,
+                               reserved_external,audit_order,pattern_first)
+    except Exception as exc:
+        print("::warning::External audit skipped",type(exc).__name__)
     save("day_state.json", state)
     data["updated"] = t_now
     save("sales.json.gz", data)
@@ -641,6 +663,7 @@ def main():
                "float_priority": len(float_priority),
                "float_priority_done": sum(data["fetched"].get(n, 0) >= t_now for n in float_priority),
                "nonwear_excluded": len(wanted - wear_wanted - pat_names),
+               "source_freshness":freshness, "external_week":state.get("external_week",{}),
                "external_priority": len(external), "external_requests": external_requests,
                "external_updated": external_updated,
                "external_reserved": reserved_external,

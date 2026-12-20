@@ -71,6 +71,9 @@ jobs:
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
               print(f"Listings {row['lots']} · successful calls {row['cf_base_requests']} · "
                     f"new sales {row['new_sales']} · history queue {row['history_pending']}", file=f)
+              for name,item in row.get('source_freshness',{}).items():
+                  print(name,item,file=f)
+              print(row.get('external_week',{}),file=f)
           if row.get('listing_skip'):
               raise SystemExit('History published. No new listings this pass (' + row['listing_skip'] + ')')
           PY
