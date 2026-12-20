@@ -488,7 +488,8 @@ def main():
     margin = max(0, min(30, int(state.get("listing_margin", 0))))
     listing_quota = day_clock.Quota(pc_reserve(None,t) + 8 + margin,
         reserve_fn=lambda reset, now: pc_reserve(reset, now) + 8 + margin)
-    history_quota = day_clock.Quota(CFG["reserve"])
+    import history_budget
+    history_quota = history_budget.HistoryBudget(CFG["reserve"],data,time.time())
     lots, info = cfround.run(deal, KEY, wanted, pat_names, pat_db, cbase, v30,
                              rate, state, max_requests=base_limit, reserve=listing_quota,
                              history=data["sales"], asks=mk.get("csfloat"))
@@ -554,14 +555,22 @@ def main():
     ready = {name for name in due if data.get("retry_after", {}).get(name, 0) <= t_now}
     print(f"Общая очередь Lis-Skins и Market.CSGO: {len(external)} наименований")
     audit_order=[]
-    liquidity_labels={}
     prior_sales=data["sales"].copy()
     attempted = set()
-    done, got, left = harvest.collect_sales(data, due, deadline, int(CFG.get("day_sales_max", 200)),
+    extra_targets = [n for n in external if n not in reserved_external and any(
+        len(row)>5 and score[3]>0 and score[-1]!="unstable" for score,row in checks.get(n,()))]
+    extra_targets.sort(key=lambda n:external[n]["priority"][:2],reverse=True)
+    pinned = reserved_external + extra_targets
+    offset = state.get("history_offset",0)
+    planned,groups = history_budget.plan(due,data,t_now,pinned,sorted(pat_names),
+                                          pattern_priority,offset)
+    done, got, left = harvest.collect_sales(data, planned, deadline, int(CFG.get("day_sales_max", 200)),
                                             attempted=attempted, use_remaining=True, quota=history_quota,
-                                            audit_order=audit_order,protected=set(priority)|set(external),
-                                            liquidity=dict(patterns=pat_db,reserved=pattern_first | set(reserved_external),
-                                                           checks=checks,labels=liquidity_labels))
+                                            audit_order=audit_order,protected=set(planned))
+    state["history_offset"]=(offset+len(audit_order))%len(history_budget.CYCLE)
+    rotation = history_budget.report(data,t_now,audit_order,groups)
+    rotation.update(target=history_quota.limit,steps=history_quota.trace[-len(audit_order):] if audit_order else [])
+    print("History rotation",rotation)
     for name, sample in external.items():
         sample["attempted"] = name in attempted
         sample["updated"] = data["fetched"].get(name, 0) >= t_now
@@ -618,7 +627,7 @@ def main():
             {},t_now,0,near_first=True,rare_seeds=rare_seeds)
         rank_appraisals(shared,info.get("pred") or {},deal)
         lab=history_lab.audit(audit_order,attempted,active,shared,lots,pat_db,prior_sales,data,t_now,deal)
-        lab["liquidity_requests"] = dict(Counter(liquidity_labels[n] for n in attempted if n in liquidity_labels))
+        lab["liquidity_requests"] = rotation["groups"]
         lab["live_queue"]=dict(nonpositive_removed=len(active)-len(positive),
             unstable=len(unstable),unstable_requested=len(unstable&attempted),
             first20=[dict(name=n,value=values.get(n),unstable=n in unstable) for n in audit_order[:20]])
@@ -626,7 +635,8 @@ def main():
     except Exception as exc:
         lab={"status":"error","error":type(exc).__name__}
     state["queue_audits"]=(state.get("queue_audits",[])+[dict(ts=t_now,patterns=pattern_audit,lab=lab)])[-500:]
-    extra=harvest.coverage(data,intervals,attempted,left,deadline,quota=history_quota,patterns=pat_names,catalog=pat_db)
+    # Do not let the generic catch-up queue bypass eligibility and cooldown.
+    extra=dict(requests=0,updated=0,added=0,before=left,remaining=left)
     exact_seed=harvest.exact_seed_yield(pat_db,prior_sales,data["sales"],attempted)
     done,got,left=done+extra["updated"],got+extra["added"],extra["remaining"]
     listing_status = day_clock.listing_result(info, state)
@@ -672,7 +682,7 @@ def main():
                "float_priority": len(float_priority),
                "float_priority_done": sum(data["fetched"].get(n, 0) >= t_now for n in float_priority),
                "nonwear_excluded": len(wanted - wear_wanted - pat_names),
-               "source_freshness":freshness, "external_week":state.get("external_week",{}),
+               "history_rotation":rotation, "source_freshness":freshness, "external_week":state.get("external_week",{}),
                "external_priority": len(external), "external_requests": external_requests,
                "external_updated": external_updated,
                "external_reserved": reserved_external,

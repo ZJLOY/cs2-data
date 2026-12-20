@@ -372,6 +372,7 @@ def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_re
                 data.setdefault("idx", {})[pattern_base(n)] = di
         except RateLimited:
             left = 0
+            if hasattr(quota,"limited"): quota.limited(time.time())
             sale_audit.record(data,n,None,prev,0,arm,time.time())
             print("CSFloat ограничил запросы — остальное в следующий раз")
             break
@@ -568,7 +569,8 @@ def main():
     in_window = None if "--force" in sys.argv else lambda: allowed(datetime.now(MSK))[0]
     attempted = set()
     deadline = time.time() + CFG["time_budget_s"]
-    history_quota = day_clock.Quota(CFG["reserve"], auxiliary=True)
+    import history_budget
+    history_quota = history_budget.HistoryBudget(CFG["reserve"], data, t_now, auxiliary=True)
     if CFG.get("hunt") and (in_window is None or in_window()):
         data["hunt_requests"], data["hunt_succeeded"] = 0, 0
         data["hunt_remaining"] = None
@@ -582,6 +584,7 @@ def main():
         lots = hunt(items, data.setdefault("idx", {}), CFG["hunt_max_requests"],
                     in_window=hunt_window, rotation=data, reserve=reserve, quota=day_clock.Quota(reserve, auxiliary=True))
         json.dump({"ts": t_now, "lots": lots}, open("hunt.json", "w", encoding="utf-8"), ensure_ascii=False)
+    due.sort(key=lambda name:data["fetched"].get(name,0))
     done, got, left = collect_sales(data, due, deadline, CFG["max_requests"],
                                     attempted=attempted, use_remaining=True, in_window=in_window, quota=history_quota,
                                     liquidity=dict(patterns={},reserved=set(items["patterns"]),checks={},labels={}))

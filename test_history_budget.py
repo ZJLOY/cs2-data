@@ -1,0 +1,41 @@
+import unittest
+from history_budget import HistoryBudget,plan,CYCLE,DAY
+from collections import Counter
+
+class Rotation(unittest.TestCase):
+    def test_sizes(self):
+        names=[f"{t}{i}" for t in "ELOP" for i in range(10)]
+        d=dict(fetched={n:DAY if n.startswith('O') else 4*DAY for n in names},
+               history_windows={n:3600 for n in names if n.startswith('L')})
+        out,groups=plan(names,d,5*DAY,names[:10],names[-10:],[])
+        self.assertEqual(''.join(groups[n] for n in out[:19]),CYCLE)
+        self.assertEqual(len(set(out)),20)
+        self.assertEqual(Counter(CYCLE),dict(O=8,L=4,P=4,E=3))
+    def test_cooldown(self):
+        d=dict(fetched={"a":DAY-100,"b":DAY-200},retry_after={"c":DAY+10})
+        out,_=plan(["a","b","c","d","Souvenir x"],d,DAY,["a","c"],["b"],[])
+        self.assertEqual(out,["d"])
+    def test_boost_and_drop(self):
+        d={}
+        q=HistoryBudget(40,d,10)
+        q.observe(499,86410,10)
+        self.assertEqual(q.limit,15)
+        q.observe(460,86410,11)
+        self.assertLessEqual(q.limit,9)
+        q=HistoryBudget(40,d,1810)
+        q.observe(497,88210,1810)
+        self.assertEqual(q.limit,20)
+        q.observe(None,None,1811)
+        self.assertTrue(q.exhausted())
+    def test_reserve_and_stop(self):
+        for value in [40,0,None]:
+            q=HistoryBudget(40,{},1)
+            q.observe(value,86400,1)
+            self.assertTrue(q.exhausted())
+        q=HistoryBudget(40,{},1)
+        q.limited(1)
+        self.assertTrue(q.exhausted())
+    def test_auxiliary(self):
+        q=HistoryBudget(40,{},1,True)
+        q.observe(499,400,1)
+        self.assertLessEqual(q.limit,9)

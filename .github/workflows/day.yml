@@ -74,6 +74,7 @@ jobs:
               for name,item in row.get('source_freshness',{}).items():
                   print(name,item,file=f)
               print(row.get('external_week',{}),file=f)
+              print(row.get('history_rotation',{}),file=f)
           if row.get('listing_skip'):
               raise SystemExit('History published. No new listings this pass (' + row['listing_skip'] + ')')
           PY
