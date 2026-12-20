@@ -207,8 +207,8 @@ def rank_appraisals(active, predictions, deal):
     return changed
 
 
-def reserve_external(due, external, checks, sales, catalog, now, retry, deal, limit=2):
-    """Promote up to two actionable names before the pattern block, never retry early."""
+def reserve_external(due, external, checks, sales, catalog, now, retry, deal, limit=2, *, baseline=None):
+    """Reserve the first and sixth eligible calls, retaining the old order for comparison."""
     ranked = []
     for name in external:
         if retry.get(name, 0) > now:
@@ -242,6 +242,9 @@ def reserve_external(due, external, checks, sales, catalog, now, retry, deal, li
         if best:
             ranked.append((-best,name))
     selected = [n for _,n in sorted(ranked)[:limit]]
+    if baseline is not None:
+        baseline.extend(n for n in dict.fromkeys(selected+due)
+                        if not n.startswith("Souvenir ") and retry.get(n,0)<=now)
     # Fall back to the best pending external offers, respecting retry and freshness.
     for name in external:
         if len(selected)>=limit: break
@@ -540,8 +543,9 @@ def main():
     deadline = t0 + float(CFG.get("day_time_budget_s", 600))
     due = list(dict.fromkeys(due))
     due = insert_external_history(due, external, pattern_first, positive, values=values)
+    baseline_order = []
     due, reserved_external = reserve_external(due, external, checks, data["sales"], pat_db,
-                                               t_now, data.get("retry_after", {}), deal)
+                                               t_now, data.get("retry_after", {}), deal, baseline=baseline_order)
     ready = {name for name in due if data.get("retry_after", {}).get(name, 0) <= t_now}
     print(f"Общая очередь Lis-Skins и Market.CSGO: {len(external)} наименований")
     audit_order=[]
@@ -632,7 +636,7 @@ def main():
     freshness = external_audit.record(state,t_now,source_counts)
     try:
         external_audit.measure(state,t_now,external,prior_sales,data["sales"],pat_db,deal,
-                               reserved_external,audit_order,pattern_first)
+                               reserved_external,audit_order,pattern_first,baseline_order)
     except Exception as exc:
         print("::warning::External audit skipped",type(exc).__name__)
     save("day_state.json", state)

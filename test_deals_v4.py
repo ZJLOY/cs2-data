@@ -36,8 +36,10 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(audit.record(state,220,{"lis":0})["lis"]["age_seconds"],120)
         item=dict(attempted=True,updated=True,offers=[[10,.17,22,"1",key] for key in ("Lis-Skins","Market.CSGO")])
         for now in (100,200,604901):
-            audit.measure(state,now,{"x":item}, {}, {}, {}, {}, ["x"], ["x","pattern"], {"pattern"})
+            audit.measure(state,now,{"x":item}, {}, {}, {}, {}, ["x"], ["x","pattern"], {"pattern","other"},["pattern","other","x"])
         week=state["external_week"]
         self.assertEqual(week["rounds"],2)
+        self.assertEqual(week["totals"]["queue"]["displaced_patterns"],2)
+        self.assertEqual(week["per100"]["Lis-Skins"]["new_prices"],0)
         for key in ("Lis-Skins","Market.CSGO"):
             self.assertEqual(week["totals"][key]["requests"],2)

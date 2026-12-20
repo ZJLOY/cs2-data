@@ -18,7 +18,7 @@ def record(state, now, counts):
     return result
 
 
-def measure(state,now,external,before,after,patterns,cfg,pins,order,pattern_names):
+def measure(state,now,external,before,after,patterns,cfg,pins,order,pattern_names,baseline=None):
     fee = 1-cf_trial.csfloat_net_factor(cfg)
     counters = {k:Counter() for k in ("Lis-Skins","Market.CSGO")}
     for name,item in external.items():
@@ -43,11 +43,21 @@ def measure(state,now,external,before,after,patterns,cfg,pins,order,pattern_name
             stats["lost_margin_signals"] += int(old[1] and not new[1])
     counters["queue"] = dict(pattern_requests=len(pattern_names.intersection(order)),
                               reserved_used=len(set(pins).intersection(order)),calls=len(order))
+    if baseline is not None:
+        # Protected pattern positions survive urgency sorting and liquidity mixing.
+        old = pattern_names.intersection(baseline[:len(order)])
+        current = pattern_names.intersection(order)
+        counters["queue"].update(previous_pattern_slots=len(old),
+                                 displaced_patterns=len(old-current),
+                                 added_patterns=len(current-old))
     rows = [r for r in state.get("external_rounds",[]) if now-604800<r[0]<now]
     rows.append([now,counters])
     state["external_rounds"] = rows
     totals = {k:Counter() for k in counters}
     for _,data in rows:
         for key,stats in data.items(): totals[key].update(stats)
-    state["external_week"] = dict(since=rows[0][0],rounds=len(rows),totals=totals)
+    rates = {key:{k:round(100*values[k]/values["requests"],2) for k in
+                  ("new_prices","new_margin_signals","lost_margin_signals")}
+             for key,values in totals.items() if values.get("requests")}
+    state["external_week"] = dict(since=rows[0][0],rounds=len(rows),totals=totals,per100=rates)
     print("External checks",dict(counters))
