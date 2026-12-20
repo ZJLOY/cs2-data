@@ -489,7 +489,7 @@ def main():
     listing_quota = day_clock.Quota(pc_reserve(None,t) + 8 + margin,
         reserve_fn=lambda reset, now: pc_reserve(reset, now) + 8 + margin)
     import history_budget
-    history_quota = history_budget.HistoryBudget(CFG["reserve"],data,time.time())
+    history_quota = history_budget.HistoryBudget(CFG["reserve"],data,time.time(),automatic=True)
     lots, info = cfround.run(deal, KEY, wanted, pat_names, pat_db, cbase, v30,
                              rate, state, max_requests=base_limit, reserve=listing_quota,
                              history=data["sales"], asks=mk.get("csfloat"))
@@ -543,7 +543,10 @@ def main():
     priority.extend(float_priority[15:])
     intervals = dict.fromkeys(wear_wanted | pat_names, every / 3600)
     ordinary = harvest.history_due(data, intervals, t_now, early=True)
-    due = priority + ordinary
+    # Override slow-market intervals for every active title once it reaches a day.
+    overdue = sorted(n for n in intervals if not n.startswith("Souvenir ") and
+                     t_now-data["fetched"].get(n,0)>=86400)
+    due = priority + ordinary + overdue
     print(f"История CSFloat: в начале очереди редкие лоты — {len(pattern_priority)}, "
           f"лоты с потенциальной прибылью и малой выборкой — {len(float_priority)}")
     deadline = t0 + float(CFG.get("day_time_budget_s", 600))
@@ -563,13 +566,13 @@ def main():
     pinned = reserved_external + extra_targets
     offset = state.get("history_offset",0)
     planned,groups = history_budget.plan(due,data,t_now,pinned,sorted(pat_names),
-                                          pattern_priority,offset)
+                                          pattern_priority,offset,size=60,daily=True)
     done, got, left = harvest.collect_sales(data, planned, deadline, int(CFG.get("day_sales_max", 200)),
                                             attempted=attempted, use_remaining=True, quota=history_quota,
                                             audit_order=audit_order,protected=set(planned))
     state["history_offset"]=(offset+len(audit_order))%len(history_budget.CYCLE)
     rotation = history_budget.report(data,t_now,audit_order,groups)
-    rotation.update(target=history_quota.limit,steps=history_quota.trace[-len(audit_order):] if audit_order else [])
+    rotation.update(overdue_before=len(overdue),overdue_after=sum(data["fetched"].get(n,0)<t_now for n in overdue),target=history_quota.limit,steps=history_quota.trace[-len(audit_order):] if audit_order else [])
     print("History rotation",rotation)
     for name, sample in external.items():
         sample["attempted"] = name in attempted

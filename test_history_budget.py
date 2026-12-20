@@ -86,3 +86,23 @@ class Rotation(unittest.TestCase):
             q=HistoryBudget(40,{},0,probe=True)
             q.observe(balance,86000,1)
             self.assertTrue(q.exhausted())
+
+    def test_auto_range(self):
+        for start,count in [(499,60),(248,50),(196,48),(99,1)]:
+            q=HistoryBudget(40,{},0,automatic=True)
+            for i in range(count):
+                self.assertFalse(q.exhausted())
+                q.observe(start-i,86000,i)
+            self.assertTrue(q.exhausted())
+        q=HistoryBudget(40,{},0,automatic=True)
+        q.observe(300,86000,1)
+        q.observe(None,None,2)
+        self.assertTrue(q.exhausted())
+
+    def test_daily_backlog(self):
+        names=[str(i) for i in range(2400)]
+        data=dict(fetched={n:i for i,n in enumerate(names)},retry_after={"0":3*DAY})
+        out,_=plan(names,data,2*DAY,[],[],[],size=60,daily=True)
+        self.assertEqual(len(set(out)),60)
+        self.assertEqual(out[:9],names[1:10])
+        self.assertNotIn("0",out)

@@ -8,11 +8,13 @@ CYCLE = "EOLPOLOPEOLOPOEOLPO"  # stale 8, liquid 4, patterns 4, external 3
 
 
 class HistoryBudget(Quota):
-    def __init__(self, floor, data, now, auxiliary=False, *, probe=False):
+    def __init__(self, floor, data, now, auxiliary=False, *, probe=False, automatic=False):
         super().__init__(floor, auxiliary=auxiliary)
         self.trace = data["history_limits"] = [r for r in data.get("history_limits",[])
-                                                if r[0] > now-7*DAY][-6999:]
+                                                if r[0] > now-7*DAY][-24999:]
         self.probe = probe and not auxiliary
+        self.automatic = automatic and not (probe or auxiliary)
+        self.lowest = float("inf")
         self.windows = {}
         self.recent = Counter(r[2] for r in self.trace if r[0]>now-1500 and r[1] is not None)
 
@@ -21,6 +23,19 @@ class HistoryBudget(Quota):
         self.trace.append([int(now),remaining,self.reset,self.used])
         if remaining is None or remaining <= self.base or not self.reset or not 0<self.reset-now<=DAY:
             self.limit = self.used
+            return
+        if self.automatic:
+            # One overall ceiling. Never sum balances across reported windows.
+            self.lowest=min(self.lowest,remaining)
+            ceiling=50
+            if self.lowest<100:
+                ceiling=self.used
+            elif self.lowest<150:
+                ceiling=20
+            elif self.used>=50 and self.lowest>=200:
+                ceiling=60
+            self.limit=max(self.used,min(ceiling,self.used+remaining-self.base))
+            self.floor=max(self.base,remaining+self.used-self.limit)
             return
         # A manual sample measures one batch, not sustainable daily throughput.
         # Avoid consuming the regular reserve even when reset times alternate.
@@ -57,7 +72,7 @@ class HistoryBudget(Quota):
         self.limit = self.used
 
 
-def plan(names,data,now,external,patterns,pattern_order,offset=0,*,size=20):
+def plan(names,data,now,external,patterns,pattern_order,offset=0,*,size=20,daily=False):
     fetched=data.get("fetched",{})
     windows=data.get("history_windows",{})
     journal=data.get("sale_journal",{})
@@ -86,12 +101,19 @@ def plan(names,data,now,external,patterns,pattern_order,offset=0,*,size=20):
                 P=deque(n for n in dict.fromkeys([*pattern_order,*patterns])
                         if n in eligible and age(n)>=6*3600),
                 E=deque(n for n in external if n in eligible and age(n)>=cooldown(n)))
+    # When a day of work is overdue, dedicate up to 9 of 10 slots to
+    # the oldest eligible names. Keep the others for imminent page gaps.
+    overdue = min(9, (len(old)*10+2349)//2350) if daily else 0
     fallback=deque(n for n in names if age(n)>=6*3600)
     seen=set()
     result=[]
     labels={}
     for i in range(size):
         target=CYCLE[(offset+i)%len(CYCLE)]
+        if overdue and ((offset+i)%10)<overdue and queues["O"]:
+            target="O"
+        elif overdue>=8 and queues["L"] and risk(queues["L"][0])[0]:
+            target="L"
         for label,pool in [(target,queues[target]),("O",queues["O"]),("L",queues["L"]),("other",fallback)]:
             while pool and pool[0] in seen: pool.popleft()
             if pool:
