@@ -116,3 +116,13 @@ class Rotation(unittest.TestCase):
             order,groups=plan(names+extra,data,2*DAY,extra[:1],extra[1:2],[],offset,size=60,daily=True)
             self.assertEqual([groups[order[i]] for i in (9,19,29)],["E","P","L"])
             self.assertEqual(len(set(order)),60)
+
+    def test_seed_slots_within_budget(self):
+        names=[str(i) for i in range(100)]
+        data=dict(fetched={n:DAY for n in names},retry_after={"85":2*DAY+1})
+        order,labels=plan(names,data,2*DAY,[],names[80:],names[80:],size=50,daily=True)
+        self.assertEqual(len(set(order)),50)
+        self.assertNotIn("85",order)
+        self.assertGreater(sum(x=="P" for x in labels.values()),sum(CYCLE[i%19]=="P" for i in range(50)))
+        order,_=plan(names,dict(fetched={'a':DAY}),2*DAY,[],['a','z'],[],size=0,daily=True)
+        self.assertEqual(order,[])

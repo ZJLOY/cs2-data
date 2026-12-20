@@ -97,8 +97,11 @@ def plan(names,data,now,external,patterns,pattern_order,offset=0,*,size=20,daily
     old=sorted((n for n in names if age(n)>=DAY),key=lambda n:(-age(n),n))
     liquid=sorted((n for n in names if age(n)>=cooldown(n) and
                    (risk(n)[0] or 0<windows.get(n,0)<=2*DAY)),key=lambda n:(risk(n),n),reverse=True)
+    # Stable name ordering used to send the same fallback names first after cooldown.
+    active_order = list(dict.fromkeys(pattern_order))
+    fallback_patterns = sorted(set(patterns)-set(active_order),key=lambda n:(-age(n),n))
     queues=dict(O=deque(old),L=deque(liquid),
-                P=deque(n for n in dict.fromkeys([*pattern_order,*patterns])
+                P=deque(n for n in active_order+fallback_patterns
                         if n in eligible and age(n)>=6*3600),
                 E=deque(n for n in external if n in eligible and age(n)>=cooldown(n)))
     # When a day of work is overdue, dedicate up to 9 of 10 slots to
@@ -108,6 +111,10 @@ def plan(names,data,now,external,patterns,pattern_order,offset=0,*,size=20,daily
     seen=set()
     result=[]
     labels={}
+    # Two extra active-seed checks per 50, paid from ordinary slots only.
+    # No extra requests or changes to retry_after, stale guarantees or rate limits.
+    active = set(active_order)
+    boosts = 0
     for i in range(size):
         target=CYCLE[(offset+i)%len(CYCLE)]
         if overdue>=8 and i%10==9:
@@ -115,6 +122,10 @@ def plan(names,data,now,external,patterns,pattern_order,offset=0,*,size=20,daily
             target=("E","P","L","L","E","P")[i//10%6]
         elif overdue and i%10<overdue and queues["O"]:
             target="O"
+        elif (daily and overdue < 8 and target == "O" and boosts < min(2,1+i//25)
+              and any(n in active and n not in seen for n in queues["P"])):
+            target="P"
+            boosts += 1
         pools=[(target,queues[target]),("O",queues["O"]),("L",queues["L"]),("other",fallback)]
         if overdue>=8 and i%10==9:
             pools=[(k,queues[k]) for k in (target,"L","P","E")]+pools[1:]

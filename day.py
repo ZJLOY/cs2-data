@@ -502,7 +502,7 @@ def main():
     long_evidence, short_evidence = {}, {}
     pattern_priority = priority_sales({name: lis_lots[name] for name in lis_names & lis_lots.keys()},
                                       lots, pat_db, data["fetched"], t_now, every, budget,
-                                      mc_lots=mc_lots, history=data["sales"], deal=deal, limit=50, evidence=long_evidence)
+                                      mc_lots=mc_lots, history=data["sales"], deal=deal, limit=100, evidence=long_evidence)
     short_patterns = set(priority_sales({name:lis_lots[name] for name in lis_names & lis_lots.keys()},
         lots,pat_db,data["fetched"],t_now,every,budget,mc_lots=mc_lots,history=data["sales"],
         deal={**deal,"pattern_sales_days":180},limit=50,evidence=short_evidence))
@@ -572,6 +572,8 @@ def main():
                                             audit_order=audit_order,protected=set(planned))
     state["history_offset"]=(offset+len(audit_order))%len(history_budget.CYCLE)
     rotation = history_budget.report(data,t_now,audit_order,groups)
+    rotation["active_pattern_names"] = len(pattern_first)
+    rotation["active_pattern_fetched"] = sum(data["fetched"].get(n,0)>=t_now for n in pattern_first)
     rotation.update(overdue_before=len(overdue),overdue_after=sum(data["fetched"].get(n,0)<t_now for n in overdue),target=history_quota.limit,steps=history_quota.trace[-len(audit_order):] if audit_order else [])
     print("History rotation",rotation)
     for name, sample in external.items():
