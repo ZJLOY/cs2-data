@@ -110,11 +110,15 @@ def plan(names,data,now,external,patterns,pattern_order,offset=0,*,size=20,daily
     labels={}
     for i in range(size):
         target=CYCLE[(offset+i)%len(CYCLE)]
-        if overdue and ((offset+i)%10)<overdue and queues["O"]:
+        if overdue>=8 and i%10==9:
+            # Rotate scarce slots even if the offset repeats on every full pass.
+            target=("E","P","L","L","E","P")[i//10%6]
+        elif overdue and i%10<overdue and queues["O"]:
             target="O"
-        elif overdue>=8 and queues["L"] and risk(queues["L"][0])[0]:
-            target="L"
-        for label,pool in [(target,queues[target]),("O",queues["O"]),("L",queues["L"]),("other",fallback)]:
+        pools=[(target,queues[target]),("O",queues["O"]),("L",queues["L"]),("other",fallback)]
+        if overdue>=8 and i%10==9:
+            pools=[(k,queues[k]) for k in (target,"L","P","E")]+pools[1:]
+        for label,pool in pools:
             while pool and pool[0] in seen: pool.popleft()
             if pool:
                 name=pool.popleft()

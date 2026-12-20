@@ -106,3 +106,13 @@ class Rotation(unittest.TestCase):
         self.assertEqual(len(set(out)),60)
         self.assertEqual(out[:9],names[1:10])
         self.assertNotIn("0",out)
+
+    def test_no_starvation_during_backlog(self):
+        names=[str(i) for i in range(2400)]
+        extra=["external","pattern","gap"]
+        data=dict(fetched={n:2*DAY-7*3600 for n in extra},
+                  sale_journal={"gap":{"checks":[{"gap":True}]}})
+        for offset in range(19):
+            order,groups=plan(names+extra,data,2*DAY,extra[:1],extra[1:2],[],offset,size=60,daily=True)
+            self.assertEqual([groups[order[i]] for i in (9,19,29)],["E","P","L"])
+            self.assertEqual(len(set(order)),60)
