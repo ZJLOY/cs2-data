@@ -246,12 +246,17 @@ def reserve_external(due, external, checks, sales, catalog, now, retry, deal, li
         baseline.extend(n for n in dict.fromkeys(selected+due)
                         if not n.startswith("Souvenir ") and retry.get(n,0)<=now)
     # Fall back to the best pending external offers, respecting retry and freshness.
+    fallback = []
     for name in external:
-        if len(selected)>=limit: break
         if name in selected or retry.get(name,0)>now or name.startswith("Souvenir "): continue
-        if any(score[3]>0 and score[-1]!="unstable" and len(row)>5
-               for score,row in checks.get(name,())):
-            selected.append(name)
+        # A large estimated spread with zero analogues should not outrank a nearly
+        # complete sample. Use the existing value order to break equal evidence.
+        evidence = [(score[0],bool(score[1]),score[4]) for score,row in checks.get(name,())
+                    if len(row)>5 and score[3]>0 and score[-1]!="unstable"]
+        if evidence:
+            fallback.append((max(evidence),name))
+    fallback.sort(key=lambda pair:pair[0],reverse=True)
+    selected.extend(name for _,name in fallback[:max(0,limit-len(selected))])
     order = [n for n in dict.fromkeys(due) if n not in selected]
     # The second offer can only consume a sixth call if the live quota allows it.
     if len(selected)==2 and len(order)>=4:

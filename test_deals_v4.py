@@ -20,8 +20,8 @@ class QueueTests(unittest.TestCase):
         self.assertCountEqual(due,actual)
 
     def test_external_retry_and_quota_order(self):
-        names = ["retry","a","b","unstable"]
-        checks = {n:[((1,True,0,3,"unstable" if n=="unstable" else "weekly"),
+        names = ["retry","b","a","unstable"]
+        checks = {n:[((2 if n=="a" else 1,True,0,3,7,"unstable" if n=="unstable" else "weekly"),
                       [10,.17,22,[],1,"Market.CSGO"])] for n in names}
         original = ["pattern"]+list("cdef")+names
         order,pins = reserve_external(original,names,checks,{}, {},10,{"retry":11},{})
