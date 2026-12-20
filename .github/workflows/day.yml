@@ -8,6 +8,10 @@ on:
         description: "Только дополнительный сбор истории"
         type: boolean
         default: false
+      probe_50:
+        description: "History only test with a 50 request maximum"
+        type: boolean
+        default: false
       force:
         description: "Пропустить интервал между проходами"
         type: boolean
@@ -46,7 +50,7 @@ jobs:
 
       - if: inputs.history_only
         run: |
-          python -c "import harvest; harvest.only_history()"
+          python -c "import harvest; harvest.only_history(probe=${{ inputs.probe_50 && 'True' || 'False' }})"
           python publication.py publish sales.json.gz
           gh release upload data sales.json.gz --clobber
 

@@ -8,10 +8,11 @@ CYCLE = "EOLPOLOPEOLOPOEOLPO"  # stale 8, liquid 4, patterns 4, external 3
 
 
 class HistoryBudget(Quota):
-    def __init__(self, floor, data, now, auxiliary=False):
+    def __init__(self, floor, data, now, auxiliary=False, *, probe=False):
         super().__init__(floor, auxiliary=auxiliary)
         self.trace = data["history_limits"] = [r for r in data.get("history_limits",[])
                                                 if r[0] > now-7*DAY][-6999:]
+        self.probe = probe and not auxiliary
         self.windows = {}
         self.recent = Counter(r[2] for r in self.trace if r[0]>now-1500 and r[1] is not None)
 
@@ -39,7 +40,7 @@ class HistoryBudget(Quota):
         ceiling = 9 if self.auxiliary else 15
         if (not self.auxiliary and len(self.windows)>=2 and
                 all(x["last"]>=100 for x in self.windows.values())):
-            ceiling = 20
+            ceiling = 50 if self.probe else 20
         if any(x["last"]<100 for x in self.windows.values()):
             ceiling = min(ceiling,9)
         self.limit = max(self.used,min(ceiling,self.used+room))
@@ -50,7 +51,7 @@ class HistoryBudget(Quota):
         self.limit = self.used
 
 
-def plan(names,data,now,external,patterns,pattern_order,offset=0):
+def plan(names,data,now,external,patterns,pattern_order,offset=0,*,size=20):
     fetched=data.get("fetched",{})
     windows=data.get("history_windows",{})
     journal=data.get("sale_journal",{})
@@ -83,7 +84,7 @@ def plan(names,data,now,external,patterns,pattern_order,offset=0):
     seen=set()
     result=[]
     labels={}
-    for i in range(20):
+    for i in range(size):
         target=CYCLE[(offset+i)%len(CYCLE)]
         for label,pool in [(target,queues[target]),("O",queues["O"]),("L",queues["L"]),("other",fallback)]:
             while pool and pool[0] in seen: pool.popleft()

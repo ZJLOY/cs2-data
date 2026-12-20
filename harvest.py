@@ -497,16 +497,27 @@ def coverage(data, universe, attempted, left, deadline, in_window=None, *, patte
     return info
 
 
-def only_history():
+def only_history(*,probe=False):
     data=load_sales()
     with gzip.open("pat_db.json.gz","rt",encoding="utf-8") as file:
         catalog=json.load(file).get("db",{})
     patterns={n for n in data["sales"] if pattern_base(n) in catalog}
     import history_budget
     now=int(time.time())
-    quota=history_budget.HistoryBudget(CFG["reserve"],data,now)
+    quota=history_budget.HistoryBudget(CFG["reserve"],data,now,probe=probe)
     eligible={n for n in data["sales"] if now-data["fetched"].get(n,0)>=6*3600}
-    info=coverage(data,eligible,set(),None,time.time()+CFG["day_time_budget_s"],patterns=patterns,catalog=catalog,quota=quota)
+    if probe:
+        # Keep the regular cadence and per-response checks. No retries on a limit.
+        names=sorted((n for n in eligible if has_wear(n) and not n.startswith("Souvenir ")
+                      and data.get("retry_after",{}).get(n,0)<=now),
+                     key=lambda n:(data["fetched"].get(n,0),n))[:50]
+        attempted=set()
+        updated,added,left=collect_sales(data,names,time.time()+CFG["day_time_budget_s"],50,
+            attempted=attempted,protected=set(names),quota=quota)
+        info=dict(requests=len(attempted),updated=updated,added=added,remaining=left)
+        print("History sample",info)
+    else:
+        info=coverage(data,eligible,set(),None,time.time()+CFG["day_time_budget_s"],patterns=patterns,catalog=catalog,quota=quota)
     print("History probe",quota.summary(),quota.trace[-quota.used:] if quota.used else [])
     if info["updated"]:
         data["updated"]=int(time.time())

@@ -61,3 +61,16 @@ class Rotation(unittest.TestCase):
         q=HistoryBudget(40,{},1,True)
         q.observe(499,400,1)
         self.assertLessEqual(q.limit,9)
+
+    def test_isolated_probe(self):
+        for probe,expected in [(False,20),(True,50)]:
+            q=HistoryBudget(40,{},0,probe=probe)
+            for i in range(expected):
+                self.assertFalse(q.exhausted())
+                q.observe(499-i//5,86000+i%5,i)
+            self.assertTrue(q.exhausted())
+        q=HistoryBudget(40,{},0,probe=True)
+        for i in range(10):
+            q.observe(499-i,86000+i%3,i)
+        q.observe(41,86004,10)
+        self.assertTrue(q.exhausted())
