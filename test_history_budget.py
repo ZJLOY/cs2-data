@@ -15,6 +15,13 @@ class Rotation(unittest.TestCase):
         d=dict(fetched={"a":DAY-100,"b":DAY-200},retry_after={"c":DAY+10})
         out,_=plan(["a","b","c","d","Souvenir x"],d,DAY,["a","c"],["b"],[])
         self.assertEqual(out,["d"])
+    def test_cooldown_without_evidence(self):
+        names=["stale","gap","fast"]
+        data=dict(fetched=dict.fromkeys(names,DAY-4000),history_windows=dict.fromkeys(names,5000),
+                  sale_journal={"gap":{"checks":[{"gap":True}]},"fast":{"checks":[{"added":31}]}})
+        out,_=plan(names,data,DAY,names,[],[])
+        self.assertCountEqual(out,["gap","fast"])
+
     def test_boost_and_drop(self):
         d={}
         q=HistoryBudget(40,d,10)

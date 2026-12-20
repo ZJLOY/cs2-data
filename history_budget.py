@@ -54,16 +54,23 @@ def plan(names,data,now,external,patterns,pattern_order,offset=0):
         span=windows.get(n) or 3*DAY
         checks=journal.get(n,{}).get("checks",[])
         return (bool(checks and checks[-1].get("gap")),age(n)/span)
+    def cooldown(n):
+        span = windows.get(n) or 3*DAY
+        checks = journal.get(n,{}).get("checks",[])
+        # Revisit early only when pages fill rapidly or a gap was observed.
+        if risk(n)[0] or (span<=6*3600 and checks and checks[-1].get("added",0)>=10):
+            return 3600
+        return 6*3600
     names=list(dict.fromkeys(n for n in names if allowed(n)))
     # Rotate through eligible names only. Do not query obsolete or excluded items.
     eligible=set(names)
     old=sorted((n for n in names if age(n)>=DAY),key=lambda n:(-age(n),n))
-    liquid=sorted((n for n in names if age(n)>=3600 and
+    liquid=sorted((n for n in names if age(n)>=cooldown(n) and
                    (risk(n)[0] or 0<windows.get(n,0)<=2*DAY)),key=lambda n:(risk(n),n),reverse=True)
     queues=dict(O=deque(old),L=deque(liquid),
                 P=deque(n for n in dict.fromkeys([*pattern_order,*patterns])
-                        if n in eligible and age(n)>=4*3600),
-                E=deque(n for n in external if n in eligible and age(n)>=3600))
+                        if n in eligible and age(n)>=6*3600),
+                E=deque(n for n in external if n in eligible and age(n)>=cooldown(n)))
     fallback=deque(n for n in names if age(n)>=6*3600)
     seen=set()
     result=[]
