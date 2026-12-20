@@ -502,7 +502,12 @@ def only_history():
     with gzip.open("pat_db.json.gz","rt",encoding="utf-8") as file:
         catalog=json.load(file).get("db",{})
     patterns={n for n in data["sales"] if pattern_base(n) in catalog}
-    info=coverage(data,data["sales"],set(),None,time.time()+CFG["day_time_budget_s"],patterns=patterns,catalog=catalog)
+    import history_budget
+    now=int(time.time())
+    quota=history_budget.HistoryBudget(CFG["reserve"],data,now)
+    eligible={n for n in data["sales"] if now-data["fetched"].get(n,0)>=6*3600}
+    info=coverage(data,eligible,set(),None,time.time()+CFG["day_time_budget_s"],patterns=patterns,catalog=catalog,quota=quota)
+    print("History probe",quota.summary(),quota.trace[-quota.used:] if quota.used else [])
     if info["updated"]:
         data["updated"]=int(time.time())
         with gzip.open("sales.json.gz","wt",encoding="utf-8") as file:

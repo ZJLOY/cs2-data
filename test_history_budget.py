@@ -31,6 +31,13 @@ class Rotation(unittest.TestCase):
         self.assertLessEqual(q.limit,9)
         q=HistoryBudget(40,d,1810)
         q.observe(497,88210,1810)
+        self.assertEqual(q.limit,15)
+        q.observe(496,88100,1811)
+        self.assertFalse(q.exhausted())
+        for i in range(3,21):
+            self.assertFalse(q.exhausted())
+            q.observe(497-i//2,88210 if i%2 else 88100,1810+i)
+        self.assertTrue(q.exhausted())
         self.assertEqual(q.limit,20)
         q.observe(None,None,1811)
         self.assertTrue(q.exhausted())
@@ -42,6 +49,14 @@ class Rotation(unittest.TestCase):
         q=HistoryBudget(40,{},1)
         q.limited(1)
         self.assertTrue(q.exhausted())
+    def test_mixed_resets(self):
+        q=HistoryBudget(40,{},0)
+        for i,(left,reset) in enumerate([(147,25463),(485,85768),(176,25463),(499,86400),(498,86400),(438,86200),(497,86400)]):
+            q.observe(left,reset,i)
+        self.assertFalse(q.exhausted())
+        for i in range(5):q.observe(146-i,25463,8+i)
+        self.assertTrue(q.exhausted())
+
     def test_auxiliary(self):
         q=HistoryBudget(40,{},1,True)
         q.observe(499,400,1)

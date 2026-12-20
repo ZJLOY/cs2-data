@@ -12,29 +12,37 @@ class HistoryBudget(Quota):
         super().__init__(floor, auxiliary=auxiliary)
         self.trace = data["history_limits"] = [r for r in data.get("history_limits",[])
                                                 if r[0] > now-7*DAY][-6999:]
-        self.planned = None
-        self.fast = 0
+        self.windows = {}
+        self.recent = Counter(r[2] for r in self.trace if r[0]>now-1500 and r[1] is not None)
 
     def observe(self, remaining, reset, now):
-        prev = self.trace[-1] if self.trace else None
         super().observe(remaining,reset,now)
         self.trace.append([int(now),remaining,self.reset,self.used])
         if remaining is None or remaining <= self.base or not self.reset or not 0<self.reset-now<=DAY:
             self.limit = self.used
             return
-        paced = max(1,(remaining+self.used-self.base)//self.divisor)
-        # Probe only near full balance. Require evidence of refill for 20.
-        if self.used==1:
-            refill = (prev and prev[1] is not None and 0 < now-prev[0] <= 5400
-                      and remaining > prev[1] and prev[1]>self.base)
-            if not self.auxiliary and remaining>=470 and self.reset-now<=86400:
-                self.fast = 20 if refill and remaining>=485 else 15
-        if remaining<450 or (self.used>1 and prev and prev[1] is not None and remaining<prev[1]-3):
-            self.fast = 0
-        cap = 9 if self.auxiliary else 20
-        target = min(cap,max(paced,self.fast),remaining+self.used-self.base)
-        self.planned = min(self.planned or target,target)
-        self.limit = max(self.used,self.planned)
+        # Different reset timestamps can be interleaved within seconds.
+        # Never add balances together or treat a different timestamp as a refill.
+        window = self.windows.setdefault(self.reset,dict(used=0,last=None,cap=20))
+        window["used"] += 1
+        used = window["used"] + self.recent[self.reset]
+        paced = max(1,(remaining+used-self.base)//self.divisor)
+        fall = window["last"] is not None and remaining < window["last"]-3
+        window["last"] = remaining
+        if window["used"]==1 and not self.auxiliary and remaining>=470:
+            window["boost"] = 15
+        if fall or remaining<450:
+            window["boost"] = 0
+        cap = min(window["cap"],max(paced,window.get("boost",0)))
+        window["cap"] = cap
+        room = min(cap-used, remaining-self.base)
+        ceiling = 9 if self.auxiliary else 15
+        if (not self.auxiliary and len(self.windows)>=2 and
+                all(x["last"]>=100 for x in self.windows.values())):
+            ceiling = 20
+        if any(x["last"]<100 for x in self.windows.values()):
+            ceiling = min(ceiling,9)
+        self.limit = max(self.used,min(ceiling,self.used+room))
         self.floor = max(self.base,remaining+self.used-self.limit)
 
     def limited(self, now):
