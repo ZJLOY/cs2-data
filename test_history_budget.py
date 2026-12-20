@@ -74,3 +74,15 @@ class Rotation(unittest.TestCase):
             q.observe(499-i,86000+i%3,i)
         q.observe(41,86004,10)
         self.assertTrue(q.exhausted())
+
+    def test_single_window_manual_sample(self):
+        for probe,n in ((True,50),(False,15)):
+            q=HistoryBudget(40,{},0,probe=probe)
+            for i in range(n):
+                self.assertFalse(q.exhausted())
+                q.observe(499-i,86000,i)
+            self.assertTrue(q.exhausted())
+        for balance in [99,40,None]:
+            q=HistoryBudget(40,{},0,probe=True)
+            q.observe(balance,86000,1)
+            self.assertTrue(q.exhausted())

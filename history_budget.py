@@ -22,6 +22,12 @@ class HistoryBudget(Quota):
         if remaining is None or remaining <= self.base or not self.reset or not 0<self.reset-now<=DAY:
             self.limit = self.used
             return
+        # A manual sample measures one batch, not sustainable daily throughput.
+        # Avoid consuming the regular reserve even when reset times alternate.
+        if self.probe:
+            self.limit = self.used if remaining<100 else 50
+            self.floor = max(self.base,remaining+self.used-self.limit)
+            return
         # Different reset timestamps can be interleaved within seconds.
         # Never add balances together or treat a different timestamp as a refill.
         window = self.windows.setdefault(self.reset,dict(used=0,last=None,cap=20))
@@ -40,7 +46,7 @@ class HistoryBudget(Quota):
         ceiling = 9 if self.auxiliary else 15
         if (not self.auxiliary and len(self.windows)>=2 and
                 all(x["last"]>=100 for x in self.windows.values())):
-            ceiling = 50 if self.probe else 20
+            ceiling = 20
         if any(x["last"]<100 for x in self.windows.values()):
             ceiling = min(ceiling,9)
         self.limit = max(self.used,min(ceiling,self.used+room))
