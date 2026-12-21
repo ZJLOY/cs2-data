@@ -9,6 +9,10 @@ from cf_trial import has_wear, history_priority
 
 
 class HarvestTest(unittest.TestCase):
+    def test_stat_trak_knife_uses_catalog_name(self):
+        self.assertEqual("★ Gut Knife | Case Hardened",
+                         harvest.pattern_base("★ StatTrak™ Gut Knife | Case Hardened (Minimal Wear)"))
+
     def test_seed_yield_needs_three_close_ordinary_sales_for_premium(self):
         day = 20000 * 86400
         name = "AK-47 | Redline (Field-Tested)"

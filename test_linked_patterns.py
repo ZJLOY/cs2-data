@@ -43,11 +43,25 @@ class LinkedTests(unittest.TestCase):
             self.assertFalse(set(seeds).intersection(
                 n for g in catalog[base] if g not in groups for n in g["seeds"]))
             pairs.extend((base, n) for n in seeds)
-        self.assertEqual(618, len(set(pairs)))
+        self.assertEqual(1964, len(set(pairs)))
         self.assertIn(("Desert Eagle | Sputnik", 0), pairs)
         self.assertIsNone(catalog["P2000 | Acid Etched"][0]["guide_tier"])
         self.assertEqual(1.5, next(g["guide_tier"] for g in catalog["USP-S | Alpine Camo"]
                                    if 772 in g["seeds"]))
+
+    def test_knife_variants_and_rank(self):
+        base = "★ Navaja Knife | Case Hardened"
+        sales = {"★ StatTrak™ Navaja Knife | Case Hardened (Field-Tested)":
+                 [[1800000000, 100, .2, 398, 0], [1800000001, 100, .2, 839, 5]]}
+        catalog = forky.linked({}, {"sales": {"sales": sales}})
+        best = next(g for g in catalog[base] if 398 in g["seeds"])
+        self.assertIsNone(best["guide_tier"])
+        self.assertEqual("st", best["sales"][0][2])
+        self.assertEqual([], next(g["sales"] for g in catalog[base] if 839 in g["seeds"]))
+        self.assertIn(412, catalog["★ Karambit | Fade"][0]["seeds"])
+        self.assertNotIn(412, catalog["★ Navaja Knife | Fade"][0]["seeds"])
+        self.assertEqual([1], [g["guide_tier"] for g in catalog["Glock-18 | Teal Graf"]
+                               if 449 in g["seeds"]])
 
     def test_partial_catalog_and_old_guide(self):
         base = "Galil AR | Phoenix Blacklight"

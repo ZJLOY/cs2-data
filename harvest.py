@@ -82,10 +82,7 @@ def allowed(now):
 # ---------- список предметов ----------
 
 def pattern_base(name):
-    for pre in ("StatTrak™ ", "Souvenir "):
-        if name.startswith(pre):
-            name = name[len(pre):]
-    return name.rsplit(" (", 1)[0] if name.endswith(")") else name
+    return float_rules.pattern_base(name)
 
 
 def pattern_bases():
