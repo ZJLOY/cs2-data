@@ -63,6 +63,40 @@ class LinkedTests(unittest.TestCase):
         self.assertEqual([1], [g["guide_tier"] for g in catalog["Glock-18 | Teal Graf"]
                                if 449 in g["seeds"]])
 
+    def test_additional_guides(self):
+        db = forky.linked({}, {})
+        pairs = set()
+        for base, (guide, author, styles) in forky.ADDITIONAL_GUIDES.items():
+            url = f"https://steamcommunity.com/sharedfiles/filedetails/?id={guide}"
+            groups = [g for g in db[base] if g["url"] == url]
+            self.assertEqual(len(styles), len(groups), base)
+            previous = {n for g in db[base] if g["url"] != url for n in g["seeds"]}
+            for g in groups:
+                self.assertEqual("Steam · " + author, g["publisher"])
+                self.assertTrue(g["seeds"])
+                for n in g["seeds"]:
+                    self.assertTrue(type(n) is int and 0 <= n <= 1000)
+                    self.assertNotIn(n, previous, base)
+                    self.assertNotIn((base, n), pairs)
+                    pairs.add((base, n))
+        self.assertEqual(1306, len(pairs))
+        self.assertIn(("★ Gut Knife | Marble Fade", 673), pairs)
+        self.assertIn(("★ Gut Knife | Marble Fade", 743), pairs)
+
+    def test_same_finish_different_sources(self):
+        base = "MAC-10 | Case Hardened"
+        name = base + " (Field-Tested)"
+        archive = {"sales": {"sales": {name: [[1800000000, 25, .2, 87, 0]]}}}
+        db = forky.linked({}, {})
+        db[base] = [g for g in db[base] if 87 not in g["seeds"]]
+        merged = forky.linked(db, archive)
+        by_seed = {n: g for g in merged[base] for n in g["seeds"]}
+        self.assertTrue(by_seed[87]["url"].endswith("id=3313951742"))
+        self.assertEqual(1, len(by_seed[87]["sales"]))
+        self.assertEqual(forky.GUIDE_URLS[base], by_seed[667]["url"])
+        self.assertEqual(forky.BUBBA_URL, by_seed[890]["url"])
+        self.assertIs(merged, forky.linked(merged, {}))
+
     def test_partial_catalog_and_old_guide(self):
         base = "Galil AR | Phoenix Blacklight"
         catalog = forky.linked({}, {})
