@@ -311,12 +311,153 @@ for _base, (_label, _tier, _seeds) in BUBBA_EXTRA.items():
     CATALOG.setdefault(_base, []).append(("Bubba · " + _label, "bubba", _tier, _seeds))
 
 
+# Steam, 21.12.2026. Только дополнения к старым спискам. Для Sputnik один
+# номер может относиться к разным рисункам, оставляем лучший тир, затем
+# первую категорию в порядке автора. Буквенные оценки не приравниваем к T1.
+_MAX_AMBER = (93, 326, 341, 403, 468, 575, 636, 763, 897, 910)
+_MAX_FADE = (34, 41, 87, 93, 205, 256, 326, 341, 348, 403, 468, 520, 521, 527, 575,
+             583, 601, 636, 651, 668, 714, 742, 763, 807, 848, 892, 897, 910, 911, 944, 961)
+STEAM_GUIDES = {
+    "AUG | Amber Fade": (3372026645, "Hartwich", [("Максимум Amber Fade", None, _MAX_AMBER)]),
+    "Galil AR | Amber Fade": (3372021260, "Hartwich", [("Максимум Amber Fade", None, _MAX_AMBER)]),
+    "MAC-10 | Amber Fade": (3371940979, "Hartwich", [("Максимум Amber Fade", None, _MAX_AMBER)]),
+    "P2000 | Amber Fade": (3371912085, "Hartwich", [("Максимум Amber Fade", None, _MAX_AMBER)]),
+    "R8 Revolver | Amber Fade": (3371907292, "Hartwich", [("Максимум Amber Fade", None, _MAX_AMBER)]),
+    "Sawed-Off | Amber Fade": (3371910224, "Hartwich", [("Максимум Amber Fade", None, _MAX_AMBER)]),
+    "UMP-45 | Fade": (3570046730, "Hartwich", [("Максимум Fade", None, _MAX_FADE)]),
+    "Glock-18 | Fade": (3371632578, "Hartwich", [("Максимум Fade", None, _MAX_FADE)]),
+    "AWP | Silk Tiger": (3531964779, "Hartwich", [
+        ("Тигр", None, (3, 17, 81, 100, 102, 113, 176, 202, 204, 325, 348, 383, 391, 403, 443, 460, 464, 492, 499, 511, 592, 724, 754, 763, 854, 954, 958, 992)),
+        ("Два тигра", None, (173, 300, 437, 884, 901, 921)),
+        ("Белый тигр", None, (180, 293, 314, 412, 949)),
+    ]),
+    "AUG | Flame Jörmungandr": (3531967051, "Hartwich", [
+        ("Дракон по центру", None, (85, 97, 103, 137, 335, 429, 442, 906)),
+        ("Два дракона", None, (370, 632, 817)),
+        ("Три дракона", None, (28, 717)),
+        ("Четыре дракона", None, (88, 262, 387)),
+    ]),
+    "P2000 | Acid Etched": (3531975401, "Hartwich", [
+        ("Клевер по центру", None, (107, 143, 159, 252, 439, 488, 640, 643, 668, 674, 738, 818, 822, 977)),
+        ("Радуга", None, (153, 191, 218, 282, 421, 513, 749, 798, 893, 894, 917)),
+        ("Синий и фиолетовый", None, (320, 339, 345, 418, 456, 601, 657, 681, 704)),
+        ("Зелёный и жёлтый", None, (87, 261, 274, 292, 313, 425, 452, 457, 476, 510, 511, 636, 703, 748, 800, 874, 936, 987, 988)),
+        ("Жёлтый и оранжевый", None, (35, 127, 503, 542, 581, 649, 763)),
+    ]),
+    "P250 | Contamination": (3531983061, "Hartwich", [("Черепа по центру", None, (40, 87, 950))]),
+    "Glock-18 | Red Tire": (3523705247, "Hartwich", [
+        ("Шина по центру", None, (108, 313, 393, 432, 449, 514, 583, 653, 752, 758, 865, 988)),
+    ]),
+    "Glock-18 | Grinder": (3531972286, "Hartwich", [("Чёрный затвор", None, (176, 907, 933))]),
+    "Galil AR | Dusk Ruins": (3522989066, "Hartwich", [
+        ("Красный", 1, (4, 39, 48, 53, 69, 93, 123, 151, 162, 191, 195, 267, 325, 358, 486, 513, 520, 605, 729, 742, 876, 934, 980)),
+    ]),
+    "Galil AR | Phoenix Blacklight": (3522999677, "Hartwich", [
+        ("Фиолетовый феникс", 1, (755,)),
+        ("Фиолетовый феникс", 2, (58, 69, 88, 111, 224, 270, 376, 406, 469, 594, 622, 687, 865, 977)),
+    ]),
+    "Galil AR | Sandstorm": (3522993912, "Hartwich", [
+        ("Фиолетовый", 1, (178, 739)),
+        ("Фиолетовый", 2, (231, 844)),
+        ("Белый", 1, (352, 873)),
+        ("Белый", 2, (177, 807)),
+    ]),
+    "AWP | Pink DDPAT": (3497448190, "rndmbs", [
+        ("Птица спереди", 1, (116, 699, 692, 331, 115, 108, 124, 447, 613, 652, 666, 698, 700)),
+        ("Птица спереди", 2, (90, 165, 280, 464, 841, 846, 955, 958, 959, 968)),
+        ("Птица у спуска", 1, (72, 288, 950)),
+        ("Птица у спуска", 2, (81, 254, 483, 551, 914, 916, 953, 974)),
+        ("Птица на прикладе", 1, (75, 458, 29, 62, 80, 97, 120, 185, 492, 647, 685, 900, 937)),
+        ("Птица на прикладе", 2, (85, 176, 187, 294, 348, 386, 398, 424, 499, 657, 945, 992)),
+    ]),
+    "SSG 08 | Abyss": (2873291788, "sacLi", [
+        ("Синий корпус", None, (64, 77, 80, 95, 124, 146, 190, 207, 224, 280, 417, 451, 452, 588, 592, 818, 871, 908)),
+        ("Синий передний участок", None, (39, 138, 222, 226, 756, 785, 893, 964, 977)),
+        ("Синий от середины до приклада", None, (293, 320, 326, 511, 520, 571, 725, 763, 781, 892, 960, 983)),
+        ("Синий сзади", None, (25, 154, 162, 247, 269, 275, 392, 508, 799, 843, 901, 934, 999)),
+        ("Полностью синий приклад", None, (147, 200, 390, 847, 919)),
+        ("Синий прицел целиком", None, (54, 148, 167, 208, 669, 806, 911, 985)),
+        ("Синий корпус и перед прицела", None, (49, 315, 400, 574, 624, 661, 678)),
+        ("Синий корпус и задняя часть прицела", None, (20, 104, 189, 274, 319, 366, 433, 450, 457, 471, 482, 627, 642, 689, 705, 732, 736, 787)),
+        ("Синий корпус и весь прицел", None, (79, 580, 643, 651, 768, 995)),
+    ]),
+    "Desert Eagle | Bronze Deco": (2951853428, "bIanco", [
+        ("Светлое золото · SSS", None, (703,)),
+        ("Светлое золото · SS", None, (169,)),
+        ("Светлое золото · S", None, (539, 149)),
+        ("Тёмное золото · SSS", None, (864,)),
+        ("Тёмное золото · SS", None, (573, 475)),
+        ("Тёмное золото · S", None, (186,)),
+        ("Серебро · SSS", None, (425,)),
+        ("Серебро · SS", None, (565, 987)),
+        ("Серебро · S", None, (617, 19, 717, 739)),
+    ]),
+    "USP-S | Alpine Camo": (3353615892, "nightly", [
+        ("Голубой", 1, (148, 341, 567, 723, 904, 948)),
+        ("Тёмно-синий", 1, (16, 273, 297, 308, 517, 530, 695, 781, 885, 990)),
+        ("Синий верх", 1.5, (66, 67, 772, 790)),
+        ("Голубой", 2, (406, 587, 651, 876)),
+        ("Тёмно-синий", 2, (48, 69, 96, 117, 159, 263, 370, 426, 482, 730, 764, 882)),
+        ("Розовый градиент", 1, (259, 461, 792)),
+        ("Розовый градиент", 2, (356, 542, 880)),
+        ("Золотой градиент", 1, (321, 324, 347, 843)),
+        ("Золотой градиент", 2, (111, 354, 441)),
+    ]),
+    "Desert Eagle | Sputnik": (2976547776, "ClearSkies", [
+        ("Звезда спереди", 1, (432, 809, 68, 82, 888, 865)),
+        ("Звезда на рукояти", 1, (313, 638, 839, 449)),
+        ("Звезда сзади", 1, (669, 481, 421, 625, 647, 9, 667)),
+        ("Шипы спереди", 1, (608, 308, 182, 109, 14)),
+        ("Спутник спереди", 1, (609, 852, 239, 284)),
+        ("Спутник на месте наклейки", 1, (74, 925, 48)),
+        ("Спутник сзади", 1, (1, 0, 978, 113, 822, 534, 378, 612, 430)),
+        ("Спутник на рукояти", 1, (569, 783, 691, 594, 404, 674)),
+        ("Максимум синего", 1, (666,)),
+        ("Горизонтальный рисунок", 1, (296, 897, 338, 412)),
+        ("Звезда спереди", 2, (640, 755, 262, 37, 653, 988)),
+        ("Звезда на рукояти", 2, (298, 923, 907, 585, 807)),
+        ("Звезда сзади", 2, (331, 260, 504, 269, 427)),
+        ("Шипы спереди", 2, (571, 726, 652, 702, 93, 348)),
+        ("Спутник спереди", 2, (415, 350, 175)),
+        ("Спутник на месте наклейки", 2, (552, 237, 79)),
+        ("Спутник сзади", 2, (781, 542, 263, 525, 444, 982, 791, 8, 478)),
+        ("Спутник на рукояти", 2, (915, 889, 877)),
+        ("Максимум синего", 2, (723, 954, 823)),
+        ("Горизонтальный рисунок", 2, (451, 102, 916, 806, 911, 802)),
+    ]),
+}
+
+for _base, (_id, _author, _styles) in STEAM_GUIDES.items():
+    GUIDE_URLS[_base] = f"https://steamcommunity.com/sharedfiles/filedetails/?id={_id}"
+    CATALOG.setdefault(_base, []).extend(
+        (f"{label} T{tier}" if tier else label, "", tier, seeds)
+        for label, tier, seeds in _styles
+    )
+
+
+def guide_url(base, section):
+    if section == "bubba":
+        return BUBBA_URL
+    if section:
+        return GUIDE + "#" + section
+    return GUIDE_URLS[base]
+
+
 def linked(db, archive):
-    if (all(any(g.get("url") == url for g in db.get(base, ())) for base, url in GUIDE_URLS.items())
-            and all(any(g.get("url") == BUBBA_URL for g in db.get(base, ())) for base in BUBBA_EXTRA)):
+    # A previous export may already have the skin but lack individual groups.
+    missing = set()
+    for base in GUIDE_URLS.keys() | BUBBA_EXTRA.keys():
+        saved = {(g.get("label"), g.get("url")): g for g in db.get(base, ())
+                 if g.get("source") == "forky"}
+        for label, section, tier, seeds in CATALOG[base]:
+            group = saved.get((label, guide_url(base, section)))
+            if not group or group.get("guide_tier") != tier or group["seeds"] != list(seeds):
+                missing.add(base)
+                break
+    if not missing:
         return db
     sales = (archive or {}).get("sales", {}).get("sales", {})
-    return merge(db, sales, only=GUIDE_URLS.keys() | BUBBA_EXTRA.keys())
+    return merge(db, sales, only=missing)
 
 
 GUIDE_NOTES = {
@@ -370,11 +511,15 @@ def merge(db, sales_by_name, *, only=None):
         lookup = {}
         for label, section, tier, seeds in definitions:
             group = {"label": label, "tier": tier if tier is not None else 3,
-                     "guide_tier": tier, "source": "forky", "url": GUIDE_URLS.get(base, GUIDE + "#" + section),
-                     "publisher": ("CSGOSKINS.GG" if base.startswith("AWP | POP AWP") else "Steam" if base in GUIDE_URLS else "Forky"),
+                     "guide_tier": tier, "source": "forky", "url": guide_url(base, section),
+                     "publisher": "Forky" if section else "Steam",
                      "seeds": list(seeds), "sales": []}
             if section == "bubba":
-                group.update(url=BUBBA_URL, publisher="Steam · Bubba")
+                group["publisher"] = "Steam · Bubba"
+            elif not section and base in STEAM_GUIDES:
+                group["publisher"] = "Steam · " + STEAM_GUIDES[base][1]
+            elif base == "AWP | POP AWP":
+                group["publisher"] = "CSGOSKINS.GG"
             notes = {str(s): GUIDE_NOTES[base, s] for s in seeds if (base, s) in GUIDE_NOTES}
             if notes:
                 group["notes"] = notes

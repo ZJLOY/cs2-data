@@ -30,6 +30,40 @@ class LinkedTests(unittest.TestCase):
         self.assertIs(new, forky.linked(new, {}))
         self.assertTrue(all(0 <= n <= 1000 for k in forky.BLU for g in new[k] for n in g["seeds"]))
 
+    def test_steam_additions(self):
+        catalog = forky.linked({}, {})
+        pairs = []
+        for base, (guide, author, styles) in forky.STEAM_GUIDES.items():
+            groups = [g for g in catalog[base] if g['url'].endswith(f'?id={guide}')]
+            self.assertEqual(len(styles), len(groups))
+            self.assertTrue(all(g["publisher"] == "Steam · " + author for g in groups))
+            seeds = [n for g in groups for n in g["seeds"]]
+            self.assertTrue(all(type(n) is int and 0 <= n <= 1000 for n in seeds))
+            self.assertEqual(len(set(seeds)), len(seeds))
+            self.assertFalse(set(seeds).intersection(
+                n for g in catalog[base] if g not in groups for n in g["seeds"]))
+            pairs.extend((base, n) for n in seeds)
+        self.assertEqual(618, len(set(pairs)))
+        self.assertIn(("Desert Eagle | Sputnik", 0), pairs)
+        self.assertIsNone(catalog["P2000 | Acid Etched"][0]["guide_tier"])
+        self.assertEqual(1.5, next(g["guide_tier"] for g in catalog["USP-S | Alpine Camo"]
+                                   if 772 in g["seeds"]))
+
+    def test_partial_catalog_and_old_guide(self):
+        base = "Galil AR | Phoenix Blacklight"
+        catalog = forky.linked({}, {})
+        old = next(g for g in catalog[base] if 775 in g["seeds"])
+        self.assertTrue(old["url"].startswith(forky.GUIDE + "#"))
+        self.assertEqual("Forky", old["publisher"])
+        catalog[base] = [g for g in catalog[base] if 755 not in g["seeds"]]
+        sales = [[1800000000, 10, .2, 755, 0], [1800000001, 10, .2, 755, .50]]
+        fixed = forky.linked(catalog, {"sales": {"sales": {base+" (Field-Tested)": sales}}})
+        group = next(g for g in fixed[base] if 755 in g["seeds"])
+        self.assertEqual(1, len(group["sales"]))
+        self.assertEqual(1, group["guide_tier"])
+        self.assertIn(old, fixed[base])
+        self.assertIs(fixed, forky.linked(fixed, {}))
+
     def test_one_weekly_sale_short(self):
         now = 1800000000
         cfg = {"filters":{"max_price":100},"_queue_recheck":True,"float_deal_min_sales":3}
