@@ -4,6 +4,10 @@ name: day
 on:
   workflow_dispatch:
     inputs:
+      pattern_check:
+        description: "Проверить ночные паттерны без публикации"
+        type: boolean
+        default: false
       history_only:
         description: "Только дополнительный сбор истории"
         type: boolean
@@ -25,7 +29,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  pattern-check:
+    if: inputs.pattern_check && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install brotli ijson
+      - run: python publication.py prepare sales.json.gz day_state.json pat_db.json.gz
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: python night_patterns.py
+        env:
+          CSFLOAT_API_KEY: ${{ secrets.CSFLOAT_API_KEY }}
+          CSFLOAT_PATTERN_KEY: ${{ secrets.CSFLOAT_PATTERN_KEY }}
   day:
+    if: ${{ !inputs.pattern_check }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -55,6 +81,8 @@ jobs:
           gh release upload data sales.json.gz --clobber
 
       - if: ${{ !inputs.history_only }}
+        env:
+          CSFLOAT_PATTERN_KEY: ${{ github.ref == 'refs/heads/main' && secrets.CSFLOAT_PATTERN_KEY || '' }}
         run: python day.py ${{ inputs.force && '--force' || '' }}
 
       - name: Загрузить данные

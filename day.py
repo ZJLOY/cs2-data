@@ -493,6 +493,18 @@ def main():
     lots, info = cfround.run(deal, KEY, wanted, pat_names, pat_db, cbase, v30,
                              rate, state, max_requests=base_limit, reserve=listing_quota,
                              history=data["sales"], asks=mk.get("csfloat"))
+    import night_patterns, os
+    night = None
+    secondary = os.environ.get("CSFLOAT_PATTERN_KEY")
+    if secondary == KEY:
+        secondary = None
+    if night_patterns.enabled(now) and os.environ.get('GITHUB_ACTIONS')=='true':
+        try:
+            night = night_patterns.search(state,pat_db,lots,info,
+                deal.get("patterns_max_usd") or CFG["patterns_max_usd"],secondary,time.time()+75)
+        except Exception as exc:
+            print("::warning::Night listings",type(exc).__name__)
+            night = dict(ts=int(time.time()),requests=0,unique_lots=0)
     lots_ts = int(time.time())
     print(f"  за {time.time() - t:.0f} с")
     # История CSFloat: активные лоты с потенциальной прибылью, редкие паттерны, затем обычная ротация.
@@ -567,9 +579,25 @@ def main():
     offset = state.get("history_offset",0)
     planned,groups = history_budget.plan(due,data,t_now,pinned,sorted(pat_names),
                                           pattern_priority,offset,size=60,daily=True)
+    state["night_priority"]=pattern_priority[:100]
+    if night is not None:
+        first=night_patterns.history_names(data,pat_db,pattern_priority,t_now,set())[:3]
+        planned=list(dict.fromkeys(first+list(planned)))
+        night["primary_planned"]=len(first)
     done, got, left = harvest.collect_sales(data, planned, deadline, int(CFG.get("day_sales_max", 200)),
                                             attempted=attempted, use_remaining=True, quota=history_quota,
                                             audit_order=audit_order,protected=set(planned))
+    if night is not None:
+        night["primary_updated"]=sum(data["fetched"].get(n,0)>=t_now for n in first)
+        try:
+            night_patterns.extra_history(data,pat_db,pattern_priority,t_now,attempted,
+                min(deadline,time.time()+90),secondary,night)
+        except Exception as exc:
+            print("::warning::Night history",type(exc).__name__)
+        done+=night.get("history_updated",0)
+        got+=night.get("added",0)
+        state["night_runs"]=(state.get("night_runs",[])+[night])[-160:]
+        print("Night pattern coverage",night)
     state["history_offset"]=(offset+len(audit_order))%len(history_budget.CYCLE)
     rotation = history_budget.report(data,t_now,audit_order,groups)
     rotation["active_pattern_names"] = len(pattern_first)
@@ -601,7 +629,7 @@ def main():
           f"успешных запросов {bonus_succeeded}; {bonus_reason}")
     total_listings = info["requests"] + bonus_attempted
     audit = {"pages_audit":info.get("pages_audit",[]),"created":info.get("created",{})}
-    if info["requests"]:
+    if info["requests"] or (night and night["unique_lots"]):
         save("cf_lots.json", {"ts": lots_ts, "lots": lots,
                               "window_trial": window_summary(window_runs),
                               "info": {**audit,"requests": total_listings, "left": info["left"], "reset": info["reset"],
@@ -669,7 +697,7 @@ def main():
           f"групп с продажами CSFloat {sum(bool(g['sales']) for g in guide_groups)}")
     print(f"Продажи CSFloat: обновлено предметов {done}, новых продаж {got}; в очереди {pending}; "
           f"осталось запросов {left}")
-    json.dump({**listing_status, "updated": now.strftime("%Y-%m-%d %H:%M МСК"), "lots": sum(map(len, lots.values())),
+    json.dump({**listing_status, "night_patterns":night, "updated": now.strftime("%Y-%m-%d %H:%M МСК"), "lots": sum(map(len, lots.values())),
                "pattern_bonus_requests": bonus_attempted, "cf_requests": total_listings, "cf_base_requests": info["requests"],
                "liquid_scan":info.get("liquid_scan"),"history_lab":lab,"coverage":extra,"pattern_audit":pattern_audit,
                "quota": {"listings":listing_quota.summary(), "history":history_quota.summary()},

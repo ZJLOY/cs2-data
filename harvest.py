@@ -259,9 +259,10 @@ def build_items():
 
 # ---------- продажи CSFloat ----------
 
-def csfloat_sales(name):
+def csfloat_sales(name, api_key=None):
     url = f"https://csfloat.com/api/v1/history/{urllib.parse.quote(name, safe='')}/sales"
-    data, h = get_json(url, {"Authorization": KEY} if KEY else None)
+    auth = api_key or KEY
+    data, h = get_json(url, {"Authorization": auth} if auth else None)
     if isinstance(data, dict):
         data = data.get("data") or data.get("sales") or []
     out, di = sale_audit.Page(data), None
@@ -337,7 +338,7 @@ def urgent_order(data, names, protected, now):
     return order
 
 
-def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_remaining=False, in_window=None, protected=(), bonus=False, audit_order=None, liquidity=None, quota=None):
+def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_remaining=False, in_window=None, protected=(), bonus=False, audit_order=None, liquidity=None, quota=None, api_key=None):
     """Скачивает продажи CSFloat по названиям (по порядку), пока есть время и запросы; дописывает в data.
     Возвращает (обновлено предметов, новых продаж, осталось запросов)."""
     fetched, t_now = data.setdefault("fetched", {}), int(time.time())
@@ -362,7 +363,7 @@ def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_re
         prev = fetched.get(n)
         arm = ("coverage",None) if bonus else ("production",None)
         try:
-            rows, left, di = csfloat_sales(n)
+            rows, left, di = csfloat_sales(n, api_key) if api_key else csfloat_sales(n)
             if quota is not None:
                 quota.observe(left, getattr(rows, "reset", None), time.time())
             if di:
