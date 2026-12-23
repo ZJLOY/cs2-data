@@ -45,6 +45,7 @@ def search(state, catalog, lots, info, budget, key, deadline):
     found, result = sources.csfloat_lots(batch,key,reserve=40,require_quota=True,
         deadline=deadline,max_requests=3,log=lambda *_:None)
     audit['requests']=result['requests']
+    audit['matched_ids']=[]
     audit['listing_left']=result.get('left')
     audit['limited']=bool(result.get('rate_limited'))
     if result['requests']:
@@ -59,6 +60,7 @@ def search(state, catalog, lots, info, budget, key, deadline):
             seen.add(lid)
             lots.setdefault(name,[]).append(offer)
             audit['unique_lots']+=1
+            audit['matched_ids'].append(lid)
             for field in ('pred','created','details','tags'):
                 if lid in result.get(field,{}):
                     info.setdefault(field,{})[lid]=result[field][lid]
@@ -101,7 +103,20 @@ def history_names(data, catalog, priority, now, excluded):
             and now-fetched.get(n,0)>=21600 and data.get('retry_after',{}).get(n,0)<=now]
 
 
-def extra_history(data,catalog,priority,now,excluded,deadline,key,audit):
+def record_run(state, audit, overnight):
+    field = "night_runs" if overnight else "day_secondary_runs"
+    state[field] = (state.get(field, []) + [audit])[-160:]
+
+
+def daytime_names(data, due, now, excluded):
+    fetched = data.get("fetched", {})
+    retry = data.get("retry_after", {})
+    return sorted({n for n in due if n not in excluded and not n.startswith("Souvenir ")
+                   and now - fetched.get(n, 0) >= 86400 and retry.get(n, 0) <= now},
+                  key=lambda n: (fetched.get(n, 0), n))
+
+
+def extra_history(data,catalog,priority,now,excluded,deadline,key,audit,*,daytime_due=None):
     if not key or audit.get('limited'):
         return
     # Listings and history report separate balances. Gate the first call,
@@ -109,7 +124,8 @@ def extra_history(data,catalog,priority,now,excluded,deadline,key,audit):
     if (audit.get('listing_left') or 0) <= FLOOR:
         audit['history_stop'] = 'listing_quota'
         return
-    names = history_names(data,catalog,priority,now,excluded)[:MAX_HISTORY]
+    names = (history_names(data,catalog,priority,now,excluded) if daytime_due is None
+             else daytime_names(data,daytime_due,now,excluded))[:MAX_HISTORY]
     requested = set()
     quota = Reserve()
     count,added,_ = harvest.collect_sales(data,names,deadline,MAX_HISTORY,attempted=requested,

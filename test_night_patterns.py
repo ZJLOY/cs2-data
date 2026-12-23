@@ -4,6 +4,21 @@ from unittest.mock import patch
 import night_patterns as night
 
 class TestCloudNight(unittest.TestCase):
+    def test_daytime(self):
+        data = {"fetched":{"recent":99999,"old":1},"retry_after":{"later":200001}}
+        names = ["old","old","new","recent","later","tried","Souvenir x"]
+        self.assertEqual(night.daytime_names(data,names,100000,{"tried"}),["new","old"])
+        with patch.object(night.harvest,"collect_sales",return_value=(2,4,0)) as collect:
+            audit = {"listing_left":200}
+            night.extra_history(data,{},[],100000,{"tried"},200000,"test",audit,daytime_due=names)
+            self.assertEqual(collect.call_args.args[1],["new","old"])
+            self.assertEqual(audit["added"],4)
+        state = {}
+        for hour in range(24):
+            night.record_run(state,hour,night.enabled(datetime(2026,12,23,hour)))
+        self.assertEqual(state["night_runs"],list(range(8)))
+        self.assertEqual(state["day_secondary_runs"],list(range(8,24)))
+
     def test_hours(self):
         self.assertEqual([h for h in range(24) if night.enabled(datetime(2026,12,23,h,59))],list(range(8)))
 

@@ -498,12 +498,13 @@ def main():
     secondary = os.environ.get("CSFLOAT_PATTERN_KEY")
     if secondary == KEY:
         secondary = None
-    if night_patterns.enabled(now) and os.environ.get('GITHUB_ACTIONS')=='true':
+    overnight = night_patterns.enabled(now)
+    if secondary and os.environ.get('GITHUB_ACTIONS')=='true':
         try:
             night = night_patterns.search(state,pat_db,lots,info,
                 deal.get("patterns_max_usd") or CFG["patterns_max_usd"],secondary,time.time()+75)
         except Exception as exc:
-            print("::warning::Night listings",type(exc).__name__)
+            print("::warning::Secondary listings",type(exc).__name__)
             night = dict(ts=int(time.time()),requests=0,unique_lots=0)
     lots_ts = int(time.time())
     print(f"  за {time.time() - t:.0f} с")
@@ -580,7 +581,8 @@ def main():
     planned,groups = history_budget.plan(due,data,t_now,pinned,sorted(pat_names),
                                           pattern_priority,offset,size=60,daily=True)
     state["night_priority"]=pattern_priority[:100]
-    if night is not None:
+    first = []
+    if night is not None and overnight:
         first=night_patterns.history_names(data,pat_db,pattern_priority,t_now,set())[:3]
         planned=list(dict.fromkeys(first+list(planned)))
         night["primary_planned"]=len(first)
@@ -591,13 +593,14 @@ def main():
         night["primary_updated"]=sum(data["fetched"].get(n,0)>=t_now for n in first)
         try:
             night_patterns.extra_history(data,pat_db,pattern_priority,t_now,attempted,
-                min(deadline,time.time()+90),secondary,night)
+                min(deadline,time.time()+90),secondary,night,
+                daytime_due=None if overnight else overdue)
         except Exception as exc:
-            print("::warning::Night history",type(exc).__name__)
+            print("::warning::Secondary history",type(exc).__name__)
         done+=night.get("history_updated",0)
         got+=night.get("added",0)
-        state["night_runs"]=(state.get("night_runs",[])+[night])[-160:]
-        print("Night pattern coverage",night)
+        night_patterns.record_run(state, night, overnight)
+        print("Night pattern coverage" if overnight else "Day secondary coverage",night)
     state["history_offset"]=(offset+len(audit_order))%len(history_budget.CYCLE)
     rotation = history_budget.report(data,t_now,audit_order,groups)
     rotation["active_pattern_names"] = len(pattern_first)
@@ -697,7 +700,7 @@ def main():
           f"групп с продажами CSFloat {sum(bool(g['sales']) for g in guide_groups)}")
     print(f"Продажи CSFloat: обновлено предметов {done}, новых продаж {got}; в очереди {pending}; "
           f"осталось запросов {left}")
-    json.dump({**listing_status, "night_patterns":night, "updated": now.strftime("%Y-%m-%d %H:%M МСК"), "lots": sum(map(len, lots.values())),
+    json.dump({**listing_status, "night_patterns":night if overnight else None, "day_secondary":None if overnight else night, "updated": now.strftime("%Y-%m-%d %H:%M МСК"), "lots": sum(map(len, lots.values())),
                "pattern_bonus_requests": bonus_attempted, "cf_requests": total_listings, "cf_base_requests": info["requests"],
                "liquid_scan":info.get("liquid_scan"),"history_lab":lab,"coverage":extra,"pattern_audit":pattern_audit,
                "quota": {"listings":listing_quota.summary(), "history":history_quota.summary()},
