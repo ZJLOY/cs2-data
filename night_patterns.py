@@ -45,6 +45,7 @@ def search(state, catalog, lots, info, budget, key, deadline):
     found, result = sources.csfloat_lots(batch,key,reserve=40,require_quota=True,
         deadline=deadline,max_requests=3,log=lambda *_:None)
     audit['requests']=result['requests']
+    audit['listing_left']=result.get('left')
     audit['limited']=bool(result.get('rate_limited'))
     if result['requests']:
         state['night_cursor']=cursor+1
@@ -64,13 +65,32 @@ def search(state, catalog, lots, info, budget, key, deadline):
     return audit
 
 
+MAX_HISTORY = 10
+FLOOR = 40
+
+
 class Reserve:
+    """Never raise the current pass ceiling after a lower balance."""
     def __init__(self):
-        self.stop=False
-    def observe(self,left,reset,now):
-        self.stop=left is None or left<=40
+        self.trace = []
+        self.limit = MAX_HISTORY
+        self.reason = None
+
+    def observe(self, left, reset, now):
+        self.trace.append(left)
+        used = len(self.trace)
+        if left is None or left <= FLOOR:
+            self.limit = used
+            self.reason = 'unknown' if left is None else 'reserve'
+            return
+        cap = MAX_HISTORY if left >= 150 else 5 if left >= 100 else 3
+        self.limit = min(self.limit, max(used, cap), used + left - FLOOR)
+
+    def limited(self, now):
+        self.reason = '429'
+
     def exhausted(self):
-        return self.stop
+        return self.reason is not None or len(self.trace) >= self.limit
 
 
 def history_names(data, catalog, priority, now, excluded):
@@ -84,12 +104,21 @@ def history_names(data, catalog, priority, now, excluded):
 def extra_history(data,catalog,priority,now,excluded,deadline,key,audit):
     if not key or audit.get('limited'):
         return
-    names=history_names(data,catalog,priority,now,excluded)[:3]
-    requested=set()
-    count,added,_=harvest.collect_sales(data,names,deadline,3,attempted=requested,
-        bonus=True,quota=Reserve(),api_key=key)
+    # Listings and history report separate balances. Gate the first call,
+    # then use only history headers for the rest of the batch.
+    if (audit.get('listing_left') or 0) <= FLOOR:
+        audit['history_stop'] = 'listing_quota'
+        return
+    names = history_names(data,catalog,priority,now,excluded)[:MAX_HISTORY]
+    requested = set()
+    quota = Reserve()
+    count,added,_ = harvest.collect_sales(data,names,deadline,MAX_HISTORY,attempted=requested,
+        bonus=True,quota=quota,api_key=key)
     excluded.update(requested)
-    audit.update(history_requests=len(requested),history_updated=count,added=added)
+    audit.update(history_requests=len(requested),history_updated=count,added=added,
+                 history_balances=quota.trace,history_limit=quota.limit,
+                 history_stop=quota.reason or ('limit' if quota.exhausted() else
+                     'complete' if len(requested)==len(names) else 'deadline'))
 
 
 if __name__=='__main__':

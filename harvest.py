@@ -43,11 +43,11 @@ class RateLimited(Exception):
     pass
 
 
-def http_get(url, headers=None, timeout=60):
+def http_get(url, headers=None, timeout=60, *, attempts=3):
     h = {"User-Agent": UA, "Accept-Encoding": "br, gzip" if brotli else "gzip"}
     h.update(headers or {})
     last = None
-    for attempt in range(3):
+    for attempt in range(attempts):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout) as r:
                 raw, enc = r.read(), r.headers.get("Content-Encoding", "")
@@ -64,7 +64,8 @@ def http_get(url, headers=None, timeout=60):
                 break
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             last = e
-        time.sleep(3 * (attempt + 1))
+        if attempts > 1:
+            time.sleep(3 * (attempt + 1))
     raise last
 
 
@@ -262,7 +263,11 @@ def build_items():
 def csfloat_sales(name, api_key=None):
     url = f"https://csfloat.com/api/v1/history/{urllib.parse.quote(name, safe='')}/sales"
     auth = api_key or KEY
-    data, h = get_json(url, {"Authorization": auth} if auth else None)
+    if api_key:
+        raw, h = http_get(url, {"Authorization": api_key}, attempts=1)
+        data = json.loads(raw)
+    else:
+        data, h = get_json(url, {"Authorization": auth} if auth else None)
     if isinstance(data, dict):
         data = data.get("data") or data.get("sales") or []
     out, di = sale_audit.Page(data), None

@@ -30,3 +30,43 @@ class TestCloudNight(unittest.TestCase):
             quota.observe(value,None,10)
             self.assertTrue(quota.exhausted())
 
+
+    def batch(self, balances, listing=400, limited=False):
+        catalog = {f'Skin{i}':[] for i in range(14)}
+        data = {'sales':{n:[] for n in catalog}, 'fetched':{'Skin1':29999}}
+        excluded = {'Skin0'}
+        audit = dict(listing_left=listing, limited=limited, history_requests=0)
+        responses = [b if isinstance(b,Exception) else ([],b,None) for b in balances]
+        with patch.object(night.harvest,'csfloat_sales',side_effect=responses) as fetch, patch('time.sleep'):
+            night.extra_history(data,catalog,[],30000,excluded,float('inf'),'secondary',audit)
+        self.assertEqual(fetch.call_count,audit['history_requests'])
+        self.assertEqual(len(excluded),1+fetch.call_count)
+        for call in fetch.call_args_list:
+            self.assertNotIn(call.args[0],['Skin0','Skin1'])
+            self.assertEqual(call.args[1],'secondary')
+        return audit
+
+    def test_adaptive_ceiling(self):
+        for left, count in [(150,10),(149,5),(100,5),(99,3),(43,3),(41,2),(40,1),(None,1)]:
+            with self.subTest(left=left):
+                self.assertEqual(self.batch([left]*12)['history_requests'],count)
+        self.assertEqual(self.batch([400,105,490,490,490,490])['history_requests'],5)
+        self.assertEqual(self.batch([400]*6+[55,490])['history_requests'],7)
+
+    def test_listing_gate(self):
+        for left in [None,0,40]:
+            self.assertEqual(self.batch([],left)['history_requests'],0)
+        self.assertEqual(self.batch([],limited=True)['history_requests'],0)
+
+    def test_stop_on_error(self):
+        for err,reason in [(night.harvest.RateLimited(),'429'),(TimeoutError(),'unknown')]:
+            audit=self.batch([490,err,490])
+            self.assertEqual(audit['history_stop'],reason)
+            self.assertEqual(audit['history_requests'],2)
+            self.assertEqual(audit['history_updated'],1)
+
+    def test_no_hidden_retries(self):
+        with patch('urllib.request.urlopen',side_effect=TimeoutError()) as request, patch('time.sleep'):
+            with self.assertRaises(TimeoutError):
+                night.harvest.csfloat_sales('example','secondary')
+            self.assertEqual(request.call_count,1)
