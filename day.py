@@ -134,6 +134,9 @@ def priority_sales(lis_lots, cf_lots, pat_db, fetched, now, every, budget, limit
                 continue
             for price, fl, seed, *_ in rows:
                 if fl is not None and str(seed).isdigit() and int(seed) in eligible and 0 < price <= budget:
+                    caps = (deal or {}).get("_pattern_caps")
+                    if caps is not None and price*100 > caps.get(name,{}).get(int(seed),0)+1e-8:
+                        continue
                     offers[name].append((price, fl, int(seed)))
 
     def rank(name):
@@ -142,7 +145,9 @@ def priority_sales(lis_lots, cf_lots, pat_db, fetched, now, every, budget, limit
         best = max(scores, default=())
         if evidence is not None and best:
             evidence[name]=best
-        return (bool(best), best, -fetched.get(name, 0), -min(row[0] for row in offers[name]), name)
+        caps = (deal or {}).get("_pattern_caps", {}).get(name, {})
+        upside = max((caps[s]/100-p for p,_,s in offers[name] if s in caps), default=0)
+        return (bool(best), best, upside, -fetched.get(name, 0), -min(row[0] for row in offers[name]), name)
 
     ranked = sorted((rank(n) for n in offers),reverse=True)
     # Reserve only a few early checks for a profitable seed missing one sale.
@@ -478,8 +483,11 @@ def main():
         state.setdefault("cf_idx", {}).setdefault(b, di)
     cbase = (lambda ch: lambda n: ch(n, "CSFloat"))(cfround.cheapest_fn(deal, sp, mk))
     wanted = cfround.wanted_names(deal, sp)
-    guide_names = {name for name in sp.keys() | data["sales"].keys() if not name.startswith("Souvenir ") and forky.variant(name)}
-    pat_names = {n for n in sp if pattern_base(n) in pat_db} | guide_names
+    import pattern_targets
+    caps, hunt = pattern_targets.select(pat_db, data["sales"], time.time(), deal)
+    pat_names = set(caps)
+    deal = dict(deal, _hunt_catalog=hunt, _pattern_caps=caps)
+    print("Pattern targets", len(caps), "variants", sum(map(len, caps.values())), "seeds")
     v30 = {n: r.get("v30") or 0 for n, r in sp.items()}
     base_limit = int(CFG["day_cf_requests"])
     t = time.time()
@@ -501,7 +509,7 @@ def main():
     overnight = night_patterns.enabled(now)
     if secondary and os.environ.get('GITHUB_ACTIONS')=='true':
         try:
-            night = night_patterns.search(state,pat_db,lots,info,
+            night = night_patterns.search(state,hunt,lots,info,
                 deal.get("patterns_max_usd") or CFG["patterns_max_usd"],secondary,time.time()+75)
         except Exception as exc:
             print("::warning::Secondary listings",type(exc).__name__)
@@ -584,7 +592,7 @@ def main():
     state["night_priority"]=pattern_priority[:100]
     first = []
     if night is not None and overnight:
-        first=night_patterns.history_names(data,pat_db,pattern_priority,t_now,set())[:3]
+        first=night_patterns.history_names(data,hunt,pattern_priority,t_now,set(data["sales"])-pat_names)[:3]
         planned=list(dict.fromkeys(first+list(planned)))
         night["primary_planned"]=len(first)
     if paired:

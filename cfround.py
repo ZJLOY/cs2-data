@@ -102,15 +102,18 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
     # охота за номерами: один запрос на скин сразу по его редким номерам (пачками по csfloat_hunt_chunk)
     cf_idx = state.setdefault("cf_idx", {})
     max_tier = int(cfg.get("csfloat_hunt_max_tier", 2))
-    hunt_bases = sorted(b for b in pat_db if b in cf_idx)
+    hunt = cfg.get("_hunt_catalog", pat_db)
+    hunt_bases = [b for b in hunt if b in cf_idx]
     hb, h_start = _turn(hunt_bases, int(cfg.get("csfloat_hunt_skins", 15)), state, "cf_hunt")
     hunt_jobs, ch = [], int(cfg.get("csfloat_hunt_chunk", 40))
     for b in hb:
-        seeds = sorted({s for g in pat_db[b] if int(g.get("tier") or 1) <= max_tier for s in g["seeds"]})
+        seeds = sorted({s for g in hunt[b] if int(g.get("tier") or 1) <= max_tier for s in g["seeds"]})
+        limits = hunt[b][0].get("limits", {})
+        seeds.sort(key=lambda seed: -limits.get(seed, 0))
         for i in range(0, len(seeds), ch):
             hunt_jobs.append({"def_index": cf_idx[b][0], "paint_index": cf_idx[b][1],
                               "paint_seed": ",".join(map(str, seeds[i:i + ch])),
-                              "sort_by": "lowest_price", "max_price": int(p_budget * 100), "tag": "hunt"})
+                              "sort_by": "lowest_price", "max_price": min(int(p_budget * 100), max(limits.get(s, int(p_budget * 100)) for s in seeds[i:i+ch])), "tag": "hunt"})
     # Старый порядок сохранён для конфигураций без целевого поиска.
     first = [j for j in scan_jobs if j["sort_by"] == "most_recent"]
     control = [j for j in scan_jobs if j["sort_by"] == "best_deal"]

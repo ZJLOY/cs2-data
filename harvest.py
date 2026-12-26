@@ -183,7 +183,7 @@ def hunt(items, idx, max_requests, *, in_window=None, rotation=None, reserve=Non
             done += 1
             q = urllib.parse.urlencode({"def_index": idx[base][0], "paint_index": idx[base][1], "type": "buy_now",
                                         "paint_seed": ",".join(map(str, part)), "sort_by": "lowest_price",
-                                        "max_price": cap, "limit": 50})
+                                        "max_price": min(cap,max(items.get("limits",{}).get(base,{}).get(s,cap) for s in part)), "limit": 50})
             try:
                 d, h = get_json("https://csfloat.com/api/v1/listings?" + q, {"Authorization": KEY})
             except RateLimited:
@@ -504,7 +504,9 @@ def only_history(*,probe=False):
     data=load_sales()
     with gzip.open("pat_db.json.gz","rt",encoding="utf-8") as file:
         catalog=json.load(file).get("db",{})
-    patterns={n for n in data["sales"] if pattern_base(n) in catalog}
+    import pattern_targets
+    caps,_=pattern_targets.select(catalog,data["sales"],time.time(),CFG)
+    patterns=set(caps)
     import history_budget
     now=int(time.time())
     quota=history_budget.HistoryBudget(CFG["reserve"],data,now,probe=probe)
@@ -582,6 +584,10 @@ def main():
     if not items:
         sys.exit("Нет списка предметов")
     t_now = int(time.time())
+    import pattern_targets
+    caps, hunt_catalog = pattern_targets.select(catalog, data["sales"], t_now, CFG)
+    items = dict(items, patterns=sorted(caps), targets={b:g[0]["seeds"] for b,g in hunt_catalog.items()},
+                 limits={b:g[0]["limits"] for b,g in hunt_catalog.items()})
     intervals = dict.fromkeys((n for n in items["liquid"] if has_wear(n)), CFG["liquid_every_hours"])
     intervals.update(dict.fromkeys(items["patterns"], CFG["patterns_every_hours"]))
     due = history_due(data, intervals, t_now, early=True)

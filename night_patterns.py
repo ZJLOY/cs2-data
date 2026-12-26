@@ -25,11 +25,13 @@ def jobs(catalog, index, cursor, priority, budget):
         seeds = sorted({int(s) for group in catalog[base] for s in group['seeds']})
         if not seeds:
             continue
+        limits = catalog[base][0].get('limits',{})
+        seeds.sort(key=lambda s:-limits.get(s,0))
         chunks = [seeds[i:i+40] for i in range(0,len(seeds),40)]
         selected = chunks[cursor % len(chunks)]
         di,pi = index[base][:2]
         result.append(dict(def_index=di, paint_index=pi, paint_seed=','.join(map(str,selected)),
-                           max_price=round(100*budget), sort_by='lowest_price',tag='hunt'))
+                           max_price=min(round(100*budget),max(limits.get(s,round(100*budget)) for s in selected)), sort_by='lowest_price',tag='hunt'))
         if len(result)==3:
             break
     return result
@@ -207,8 +209,10 @@ if __name__=='__main__':
     key=os.environ['CSFLOAT_PATTERN_KEY']
     assert key and key!=harvest.KEY
     now=int(time.time())
+    import pattern_targets
+    caps,catalog=pattern_targets.select(catalog,data["sales"],now,day.load("deal.json",{}))
     audit=search(state,catalog,{}, {},300,key,now+90)
-    extra_history(data,catalog,[],now,set(),now+150,key,audit)
+    extra_history(data,catalog,[],now,set(data["sales"])-set(caps),now+150,key,audit)
     print('Non-publishing pattern check',audit)
     if not audit['requests'] or not audit['history_updated']:
         raise SystemExit(1)
