@@ -112,6 +112,8 @@ def pattern_priority_scores(name, offers, groups, history, now, deal):
             if number != seed:
                 continue
             nearby = [e for e in evidence if abs(e[1] - value) <= window]
+            if len(nearby) < 2:
+                nearby = [e for e in evidence if abs(e[1] - value) <= 2 * window]
             if len(nearby) != 1:
                 continue
             day, _, price, ratio = nearby[0]

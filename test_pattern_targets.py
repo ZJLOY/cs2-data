@@ -4,6 +4,31 @@ from night_patterns import jobs
 from day import priority_sales
 
 class Targets(unittest.TestCase):
+    def test_exact_fallback_only_for_missing_second_sale(self):
+        now=1800000000
+        name='Example (Field-Tested)'
+        cat={'Example':[dict(seeds=[1,2],sales=[])]}
+        def cap(rows):
+            return select(cat,{name:rows},now,{})[0].get(name,{}).get(1)
+        first=(now-1,20,.20,1)
+        far=(now-70*86400,22,.23,1)
+        self.assertEqual(cap([first,far]),1611)
+        self.assertIsNone(cap([first,(now-2,20,.237,1),(now-3,20,.23,2)]))
+        self.assertEqual(cap([first,(now-80*86400,10,.201,1),far]),655)
+        self.assertIsNone(cap([first,(now-80*86400,2,.201,1),far]))
+
+    def test_priority_does_not_count_two_sales_as_one(self):
+        from day import pattern_priority_scores
+        now=20000*86400
+        rows=[(now-i*86400,5,.215,10+i) for i in range(3,6)]
+        rows.append((now-86400,20,.20,1))
+        def scores():
+            return list(pattern_priority_scores('Example (Field-Tested)',[(10,.20,1)],
+                        [dict(seeds=[1])],rows,now,{}))
+        self.assertEqual(len(scores()),1)
+        rows.append((now-2*86400,20,.23,1))
+        self.assertEqual(scores(),[])
+
     def test_exact(self):
         name='Example (Field-Tested)'
         now=1800000000

@@ -21,8 +21,8 @@ def select(catalog, history, now, cfg):
         if fl is None or day < since or day > today or not price:
             return
         limit = floor((price * factor - minimum) * 100 + 1e-8)
-        if limit > 0:
-            events[name,seed].add((day, round(fl,7), limit))
+        # A cheap second sale still counts when deciding whether to widen.
+        events[name,seed].add((day, round(fl,7), limit))
     for base, groups in catalog.items():
         valid[base] = {int(s) for g in groups for s in g['seeds'] if g.get('source') != 'forky'}
         for group in groups:
@@ -63,9 +63,13 @@ def select(catalog, history, now, cfg):
             baseline = median(prices)*100 if len(prices)>=3 else 0
             if limit + 1e-8 < baseline:
                 continue
-            for other in trades:
-                if other != (day,fl,limit) and abs(other[1]-fl)<=width and other[2]+1e-8>=baseline:
-                    best=max(best,min(limit,other[2]))
+            # The anchor counts as one sale. Only use the outer band when
+            # no second event of this seed and variant fits the normal band.
+            other_limits = [v for d,x,v in trades if (d,x,v)!=(day,fl,limit) and abs(x-fl)<=width]
+            if not other_limits:
+                other_limits = [v for _,x,v in trades if width<abs(x-fl)<=2*width]
+            if other_limits and max(other_limits)+1e-8>=baseline:
+                best=max(best,min(limit,max(other_limits)))
         if best:
             base=pattern_base(name)
             caps[name][seed]=best
