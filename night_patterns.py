@@ -116,6 +116,68 @@ def daytime_names(data, due, now, excluded):
                   key=lambda n: (fetched.get(n, 0), n))
 
 
+def can_collect(audit):
+    return bool(audit and not audit.get('limited') and (audit.get('listing_left') or 0) > FLOOR)
+
+
+def paired_history(data, planned, deadline, primary, key, audit, attempted, order, first):
+    """Claim each title once. Each worker writes only its own titles."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Lock
+    from history_budget import HistoryBudget
+
+    secondary = HistoryBudget(primary.base, {}, time.time(), automatic=True)
+    queue = iter(dict.fromkeys(planned))
+    lock = Lock()
+
+    def collect(quota, api_key):
+        requested = set()
+        updated = added = 0
+        left = None
+        while not quota.exhausted() and time.time() < deadline:
+            with lock:
+                name = next(queue, None)
+                if name is None:
+                    break
+                order.append(name)
+            try:
+                count, rows, left = harvest.collect_sales(
+                    data, [name], deadline, 1, attempted=requested, protected=(name,),
+                    bonus=bool(api_key), quota=quota, api_key=api_key)
+            except Exception as exc:
+                if not api_key:
+                    raise
+                print("::warning::Secondary history", type(exc).__name__)
+                audit["history_error"] = type(exc).__name__
+                break
+            updated += count
+            added += rows
+        return requested, updated, added, left
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        extra = pool.submit(collect, secondary, key)
+        main, done, got, left = collect(primary, None)
+        other, count, rows, _ = extra.result()
+    attempted.update(main | other)
+    order[:] = [n for n in order if n in attempted]
+    balances = [step[1] for step in secondary.trace]
+    reason = 'complete'
+    if secondary.exhausted():
+        last = balances[-1]
+        reason = ('429' if len(balances) > secondary.used else
+                  'unknown' if last is None else 'reserve' if last <= secondary.base else
+                  'low_balance' if last < 100 else 'limit')
+    elif time.time() >= deadline:
+        reason = 'deadline'
+    if "history_error" in audit:
+        reason = "error"
+    audit.update(primary_updated=sum(n in main and data["fetched"].get(n,0)>=audit["ts"] for n in first),
+                 primary_requests=len(main), primary_history_updated=done, primary_added=got,
+                 history_requests=len(other), history_updated=count, added=rows,
+                 history_balances=balances, history_limit=secondary.limit, history_stop=reason)
+    return done + count, got + rows, left
+
+
 def extra_history(data,catalog,priority,now,excluded,deadline,key,audit,*,daytime_due=None):
     if not key or audit.get('limited'):
         return

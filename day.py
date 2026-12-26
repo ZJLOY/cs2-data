@@ -578,34 +578,37 @@ def main():
     extra_targets.sort(key=lambda n:external[n]["priority"][:2],reverse=True)
     pinned = reserved_external + extra_targets
     offset = state.get("history_offset",0)
+    paired = night_patterns.can_collect(night)
     planned,groups = history_budget.plan(due,data,t_now,pinned,sorted(pat_names),
-                                          pattern_priority,offset,size=60,daily=True)
+                                          pattern_priority,offset,size=120 if paired else 60,daily=True)
     state["night_priority"]=pattern_priority[:100]
     first = []
     if night is not None and overnight:
         first=night_patterns.history_names(data,pat_db,pattern_priority,t_now,set())[:3]
         planned=list(dict.fromkeys(first+list(planned)))
         night["primary_planned"]=len(first)
-    done, got, left = harvest.collect_sales(data, planned, deadline, int(CFG.get("day_sales_max", 200)),
-                                            attempted=attempted, use_remaining=True, quota=history_quota,
-                                            audit_order=audit_order,protected=set(planned))
+    if paired:
+        done, got, left = night_patterns.paired_history(
+            data, planned, deadline, history_quota, secondary, night, attempted, audit_order, first)
+    else:
+        done, got, left = harvest.collect_sales(data, planned, deadline, int(CFG.get("day_sales_max", 200)),
+                                                attempted=attempted, use_remaining=True, quota=history_quota,
+                                                audit_order=audit_order,protected=set(planned))
+        if night is not None:
+            night.update(history_stop="listing_quota", primary_requests=len(attempted),
+                         primary_history_updated=done, primary_added=got,
+                         history_requests=0, history_updated=0, added=0)
     if night is not None:
-        night["primary_updated"]=sum(data["fetched"].get(n,0)>=t_now for n in first)
-        try:
-            night_patterns.extra_history(data,pat_db,pattern_priority,t_now,attempted,
-                min(deadline,time.time()+90),secondary,night,
-                daytime_due=None if overnight else overdue)
-        except Exception as exc:
-            print("::warning::Secondary history",type(exc).__name__)
-        done+=night.get("history_updated",0)
-        got+=night.get("added",0)
+        if not paired:
+            night["primary_updated"]=sum(data["fetched"].get(n,0)>=t_now for n in first)
         night_patterns.record_run(state, night, overnight)
         print("Night pattern coverage" if overnight else "Day secondary coverage",night)
     state["history_offset"]=(offset+len(audit_order))%len(history_budget.CYCLE)
     rotation = history_budget.report(data,t_now,audit_order,groups)
     rotation["active_pattern_names"] = len(pattern_first)
     rotation["active_pattern_fetched"] = sum(data["fetched"].get(n,0)>=t_now for n in pattern_first)
-    rotation.update(overdue_before=len(overdue),overdue_after=sum(data["fetched"].get(n,0)<t_now for n in overdue),target=history_quota.limit,steps=history_quota.trace[-len(audit_order):] if audit_order else [])
+    primary_calls = night["primary_requests"] if night is not None else len(audit_order)
+    rotation.update(overdue_before=len(overdue),overdue_after=sum(data["fetched"].get(n,0)<t_now for n in overdue),target=history_quota.limit,steps=history_quota.trace[-primary_calls:] if primary_calls else [])
     print("History rotation",rotation)
     for name, sample in external.items():
         sample["attempted"] = name in attempted
