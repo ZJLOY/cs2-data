@@ -2,7 +2,8 @@
 from collections import defaultdict
 from datetime import date
 from math import floor
-from float_rules import pattern_base, float_window
+from float_rules import pattern_base, float_window, plain_sale_rows
+from statistics import median
 
 WEARS = dict(FN='Factory New', MW='Minimal Wear', FT='Field-Tested', WW='Well-Worn', BS='Battle-Scarred')
 
@@ -39,19 +40,31 @@ def select(catalog, history, now, cfg):
         for ts,price,fl,seed,*rest in rows:
             if seed in seeds and price and (not rest or (rest[0] or 0)<=.3*price):
                 add(name,seed,int(ts//86400),price,fl)
+    # For targeted queries only. Never filter the shared market feed by this proxy.
+    ordinary = {}
     caps = defaultdict(dict)
     targets = defaultdict(dict)
     for (name,seed), trades in events.items():
         if len(trades)<2:
             continue
         width = float_window(name)
+        if name not in ordinary:
+            rows = [r for r in history.get(name, ()) if now-30*86400 <= r[0] <= now
+                    and r[2] is not None and r[1] and (len(r)<5 or (r[4] or 0)<=.3*r[1])]
+            ordinary[name] = plain_sale_rows(name,rows,catalog)
         # One recent sale and one other compatible event. Use the lower price.
         best = 0
         for day,fl,limit in sorted(trades,key=lambda r:-r[2]):
             if day < recent or limit <= best:
                 continue
+            prices = [r[1] for r in ordinary[name] if abs(r[2]-fl)<=width]
+            if len(prices)<3:
+                prices = [r[1] for r in ordinary[name]]
+            baseline = median(prices)*100 if len(prices)>=3 else 0
+            if limit + 1e-8 < baseline:
+                continue
             for other in trades:
-                if other != (day,fl,limit) and abs(other[1]-fl)<=width:
+                if other != (day,fl,limit) and abs(other[1]-fl)<=width and other[2]+1e-8>=baseline:
                     best=max(best,min(limit,other[2]))
         if best:
             base=pattern_base(name)

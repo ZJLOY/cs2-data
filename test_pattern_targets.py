@@ -15,6 +15,8 @@ class Targets(unittest.TestCase):
                 (now-1,15,.20,5),(now-2,15,.201,6)]
         caps,hunt=select(cat,{name:events,'StatTrak™ '+name:events[-1:]},now,{})
         self.assertEqual(caps,{name:{1:1611}})
+        regular=[(now-5,16.12,.20,seed) for seed in [11,12,13]]
+        self.assertEqual(select(cat,{name:events+regular},now,{}),({},{}))
         job,=jobs(hunt,{'Example':[1,2]},0,[],300)
         self.assertEqual((job['paint_seed'],job['max_price']),('1',1611))
         for seed,price,ok in [(1,16.11,True),(1,16.12,False),(2,1,False),(None,5,False)]:
