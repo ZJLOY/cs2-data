@@ -271,65 +271,97 @@ def demand_price(close, now):
 WEAR_LIMITS = dict(zip(WEAR_SUFFIXES, ((0,.07),(.07,.15),(.15,.38),(.38,.45),(.45,1))))
 
 
-def liquid_targets(cfg, wanted, patterns, history, asks, now, count, offset, *, bands=None):
-    """One well-supported interval per market name. Prices in API cents."""
-    day = 86400
-    factor = csfloat_net_factor(cfg)
-    minimum = int(round(100*rules.float_min_buy(cfg)))
-    ranked = []
+PREMIUM_MODEL = "premium90-v1"
+
+
+def premium_rows(name, raw, patterns, now):
+    """Clean one market variant, including the 30-day lead-in for normalization."""
+    return sorted(set(rules.plain_sale_rows(name, [
+        (r[0], r[1], r[2], int(r[3])) for r in raw
+        if len(r)>=4 and now-395*86400<=r[0]<now and r[1]>0
+        and r[2] is not None and 0<=r[2]<=1 and str(r[3]).isdigit()
+        and (len(r)<5 or (r[4] or 0)<=.3*r[1])], patterns)))
+
+
+def premiums(name, raw, patterns, now, cfg):
+    from bisect import insort
+    day=86400
+    rows=premium_rows(name, raw, patterns, now)
+    copies=rules.latest_float_copies([r for r in rows if r[0]>=now-365*day])
+    if sum(t>=now-90*day for t,*_ in copies)<MIN_COPIES:
+        return
+    week=[r for r in copies if r[0]>=now-7*day]
+    if not week:return
+    ordinary=week if len(week)>=10 else [r for r in copies if r[0]>=now-30*day]
+    if len(ordinary)<10:return
+    base=median_low([r[1] for r in ordinary])
+    # Prices at the same timestamp never enter each other's baseline.
+    prices=[]
+    ratios={}
+    left=right=0
+    for row in rows:
+        t=row[0]
+        while rows[right][0]<t:
+            insort(prices,rows[right][1])
+            right+=1
+        while left<right and rows[left][0]<t-30*day:
+            prices.pop(bisect_left(prices,rows[left][1]))
+            left+=1
+        if len(prices)>=10:
+            ratios[row]=row[1]/prices[(len(prices)-1)//2]
+    copies.sort(key=lambda r:r[2])
+    xs=[r[2] for r in copies]
+    low,high=next(bounds for suffix,bounds in WEAR_LIMITS.items() if name.endswith(suffix))
+    for f in sorted({r[2] for r in week}):
+        width=rules.float_deal_window(name,f,scale=cfg.get("float_deal_width_scale",2))
+        if not width:continue
+        lo,hi=max(low,round(f-width/2,8)),min(high,round(f+width/2,8))
+        if lo>=hi:continue
+        near=copies[bisect_left(xs,lo):bisect_right(xs,hi)]
+        if len(near)<5:continue
+        vals=[(ratios[r],r[0]) for r in near if r in ratios]
+        if len(vals)<5:continue
+        hits=[t for v,t in vals if v>=1.05]
+        if len(hits)*5<len(vals)*3 or max(hits)-min(hits)<14*day or max(hits)<now-30*day:continue
+        days=len({(t+10800)//day for v,t in vals})
+        premium=median_low([v for v,t in vals])
+        if days<3 or premium<1.10:continue
+        recent=[r for r in near if r[0]>=now-14*day]
+        fresh=[r for r in recent if r[0]>=now-7*day]
+        sample=fresh if len(fresh)>=3 else recent
+        sell=min(median_low([r[1] for r in a]) for a in (sample,fresh)) if len(sample)>=3 else None
+        # A historical premium alone does not imply a sale price today.
+        if sell is not None and sell<=base:sell=None
+        yield lo,hi,sell,len(fresh),len(recent),days,base,round(10000*(premium-1)),len(hits),len(vals),min(hits),max(hits),f
+
+
+def liquid_targets(cfg, wanted, patterns, history, asks, now, count, offset, *, bands=None, quotes=None):
+    factor=csfloat_net_factor(cfg)
+    minimum=round(100*rules.float_min_buy(cfg))
+    ranked=[]
     for name in sorted(wanted & history.keys()):
-        if not has_wear(name) or "Doppler" in name:
-            continue
-        rows = rules.latest_float_copies(rules.plain_sale_rows(name, [
-            r[:4] for r in history[name] if now-28*day <= r[0] < now and r[1] > 0
-            and r[2] is not None and str(r[3]).isdigit()
-            and (len(r)<5 or (r[4] or 0)<=.3*r[1])], patterns))
-        if len(rows)<MIN_COPIES:
-            continue
-        recent = sorted((x,t,p) for t,p,x,_ in rows if t>=now-7*day)
-        if len(recent) < WEEK_BATCHES:
-            continue
-        fortnight = sorted((x,t,p) for t,p,x,_ in rows if t>=now-14*day)
-        floats = [r[0] for r in fortnight]
-        ask = (asks.get(name) or {}).get("float_ask") or median_low([r[2] for r in recent])
-        best = None
-        low,high = next(bounds for suffix,bounds in WEAR_LIMITS.items() if name.endswith(suffix))
-        for f in dict.fromkeys(x for x,_,_ in recent):
-            width = rules.float_deal_window(name,f,scale=cfg.get("float_deal_width_scale",2))
-            if not width:
-                continue
-            lo,hi = max(low,round(f-width/2,8)),min(high,round(f+width/2,8))
-            if lo>=hi:
-                continue
-            close = [(t,p) for _,t,p in fortnight[bisect_left(floats,lo):bisect_right(floats,hi)]]
-            sell = demand_price(close, now)
-            if sell is None:
-                continue
-            batches = {}
-            for t,p in close:
-                if t>=now-7*day:
-                    batches[t] = min(p,batches.get(t,p))
-            hits = [t for t,p in batches.items() if p>=sell]
-            days = len({(t+10800)//day for t in hits})
-            if days<2:
-                continue
-            cap = buy_cap(sell,factor,cfg)
-            if cap<minimum:
-                continue
+        if not has_wear(name) or "Doppler" in name:continue
+        best=None
+        for lo,hi,sell,w,m,days,base,*evidence in premiums(name,history[name],patterns,now,cfg):
+            cents=round(sell*100) if sell else None
+            cap=buy_cap(cents/100,factor,cfg) if cents else -1
+            if quotes is not None:
+                quotes.setdefault(name,[]).append([lo,hi,cents,cap if cap>=minimum else None,w,m,days,round(100*base),*evidence])
+            if cap<minimum:continue
             if bands is not None:
                 bands.setdefault(name,[]).append((lo,hi,cap))
-            score = (round(cap/(ask*100),4),days,len(hits),-f)
+            ask=(asks.get(name) or {}).get("float_ask") or base
+            score=(round(cap/(ask*100),4),w,m,-lo)
             if best is None or score>best[0]:
-                best = (score,dict(market_hash_name=name,sort_by="lowest_price",tag="float_target",
-                                   min_float=lo,max_float=hi,min_price=minimum,max_price=cap))
-        if best:
-            ranked.append(best)
+                best=(score,dict(market_hash_name=name,sort_by="lowest_price",tag="float_target",
+                                 min_float=lo,max_float=hi,min_price=minimum,max_price=cap))
+        if best:ranked.append(best)
     ranked.sort(key=lambda pair:pair[0],reverse=True)
-    pool = [job for _,job in ranked[:LIQUID_POOL_SIZE]]
-    if not pool:
-        return []
-    start = offset%len(pool)
+    pool=[job for _,job in ranked[:LIQUID_POOL_SIZE]]
+    if not pool:return []
+    start=offset%len(pool)
     return (pool[start:]+pool[:start])[:count]
+
 
 
 def liquid_plan(cfg, wanted, patterns, history, asks, now, size, offset, phase=0, *, fast=None):

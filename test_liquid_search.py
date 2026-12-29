@@ -14,7 +14,12 @@ class TestLiquidSearch(unittest.TestCase):
         self.name='AK-47 | Redline (Field-Tested)'
         self.cfg=dict(filters=dict(max_price=100),float_buy_floor=.5,float_confirm_min_usd=3,
                       float_confirm_min_roi=.05,csfloat_liquid_search=True)
-        self.rows=[[self.now-i*10000-5,40,.151+i/100000,i,0] for i in range(200)]
+        self.rows=[[self.now-i*43200-5,40 if i%4==0 else 24,
+                    (.151 if i%4==0 else .28)+i/100000,i,0] for i in range(200)]
+
+    def test_no_historical_premium(self):
+        for row in self.rows:row[1]=40
+        self.assertFalse(self.pick())
 
     def pick(self):
         return trial.liquid_targets(self.cfg,{self.name},{},{self.name:self.rows},{},self.now,1,0)

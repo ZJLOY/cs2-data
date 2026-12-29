@@ -56,8 +56,9 @@ class TestFast(unittest.TestCase):
             self.assertFalse(self.fast.retries)
     def test_bands_are_local_only(self):
         t=1800000000
-        rows=[[t-i*10000-5,40,.199+i/100000,i,0] for i in range(100)]
-        rows += [[t-i*11000-6,30,.31+i/100000,i+400,0] for i in range(90)]
+        rows=[[t-i*129600-5,40,.199+i/100000,i,0] for i in range(30)]
+        rows += [[t-i*129600-6,30,.31+i/100000,i+400,0] for i in range(30)]
+        rows += [[t-i*21000-7,20,.25+i/100000,i+500,0] for i in range(200)]
         plan=cf_trial.liquid_plan(CFG,{N},{},{N:rows},{},t,8,0,fast=self.fast)
         self.assertTrue(any(lo<.21<hi for lo,hi,c in self.fast.bands[N]))
         self.assertTrue(any(lo<.31<hi for lo,hi,c in self.fast.bands[N]))

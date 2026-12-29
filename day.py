@@ -224,7 +224,7 @@ def reserve_external(due, external, checks, sales, catalog, now, retry, deal, li
         if not offers:
             continue
         plain = rules.latest_float_copies(rules.plain_sale_rows(name, [
-            r[:4] for r in sales.get(name, ()) if now-28*86400 <= r[0] < now and r[1]>0
+            r[:4] for r in sales.get(name, ()) if now-90*86400 <= r[0] < now and r[1]>0
             and r[2] is not None and str(r[3]).isdigit()
             and (len(r)<5 or (r[4] or 0)<=.3*r[1])], catalog))
         copies = {(round(f,8), int(seed)) for _,_,f,seed in plain}
