@@ -182,7 +182,7 @@ def hunt(items, idx, max_requests, *, in_window=None, rotation=None, reserve=Non
             part = chunks.pop(0)
             done += 1
             q = urllib.parse.urlencode({"def_index": idx[base][0], "paint_index": idx[base][1], "type": "buy_now",
-                                        "paint_seed": ",".join(map(str, part)), "sort_by": "lowest_price",
+                                        "paint_seed": ",".join(map(str, part)), "min_price": 300, "sort_by": "lowest_price",
                                         "max_price": min(cap,max(items.get("limits",{}).get(base,{}).get(s,cap) for s in part)), "limit": 50})
             try:
                 d, h = get_json("https://csfloat.com/api/v1/listings?" + q, {"Authorization": KEY})

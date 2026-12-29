@@ -129,7 +129,7 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
         seeds.sort(key=lambda seed: -limits.get(seed, 0))
         for i in range(0, len(seeds), ch):
             hunt_jobs.append({"def_index": cf_idx[b][0], "paint_index": cf_idx[b][1],
-                              "paint_seed": ",".join(map(str, seeds[i:i + ch])),
+                              "paint_seed": ",".join(map(str, seeds[i:i + ch])), "min_price": 300,
                               "sort_by": "lowest_price", "max_price": min(int(p_budget * 100), max(limits.get(s, int(p_budget * 100)) for s in seeds[i:i+ch])), "tag": "hunt"})
     # Старый порядок сохранён для конфигураций без целевого поиска.
     first = [j for j in scan_jobs if j["sort_by"] == "most_recent"]

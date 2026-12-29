@@ -31,7 +31,7 @@ def jobs(catalog, index, cursor, priority, budget):
         selected = chunks[cursor % len(chunks)]
         di,pi = index[base][:2]
         result.append(dict(def_index=di, paint_index=pi, paint_seed=','.join(map(str,selected)),
-                           max_price=min(round(100*budget),max(limits.get(s,round(100*budget)) for s in selected)), sort_by='lowest_price',tag='hunt'))
+                           min_price=300,max_price=min(round(100*budget),max(limits.get(s,round(100*budget)) for s in selected)), sort_by='lowest_price',tag='hunt'))
         if len(result)==3:
             break
     return result

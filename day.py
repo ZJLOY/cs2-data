@@ -135,7 +135,7 @@ def priority_sales(lis_lots, cf_lots, pat_db, fetched, now, every, budget, limit
             if not eligible or name.startswith("Souvenir ") or now - fetched.get(name, 0) < min(3600,every):
                 continue
             for price, fl, seed, *_ in rows:
-                if fl is not None and str(seed).isdigit() and int(seed) in eligible and 0 < price <= budget:
+                if fl is not None and str(seed).isdigit() and int(seed) in eligible and 3 <= price <= budget:
                     caps = (deal or {}).get("_pattern_caps")
                     if caps is not None and price*100 > caps.get(name,{}).get(int(seed),0)+1e-8:
                         continue

@@ -1,0 +1,1188 @@
+{
+ "date": "2026-12-29",
+ "sources": {
+  "2": [
+   "CS.MONEY",
+   "https://cs.money/blog/cs-go-skins/rare-cool-skin-patterns/"
+  ],
+  "4": [
+   "Helyux",
+   "https://github.com/Helyux/cs2pattern"
+  ],
+  "5": [
+   "chescos · Blue",
+   "https://raw.githubusercontent.com/chescos/csgo-blue-gem-calculator/master/gen/result.json"
+  ],
+  "6": [
+   "chescos · Fade",
+   "https://raw.githubusercontent.com/chescos/csgo-fade-percentage-calculator/master/generated/fade-percentages.json"
+  ],
+  "7": [
+   "CSDB",
+   "https://csdb.gg/pattern-database/"
+  ]
+ },
+ "groups": [
+  [
+   "AK-47 | Case Hardened",
+   4,
+   "Gem Blue",
+   [
+    617
+   ]
+  ],
+  [
+   "AK-47 | Case Hardened",
+   5,
+   "Синий · топ-10 chescos",
+   [
+    512
+   ]
+  ],
+  [
+   "AK-47 | Case Hardened",
+   7,
+   "Синий · топ-10 CSDB",
+   [
+    243,
+    352,
+    678,
+    823
+   ]
+  ],
+  [
+   "AWP | Fade",
+   4,
+   "Fade",
+   [
+    16,
+    146,
+    359,
+    393,
+    412,
+    541,
+    602,
+    649,
+    688,
+    701
+   ]
+  ],
+  [
+   "Desert Eagle | Serpent Strike",
+   4,
+   "Gem Black",
+   [
+    225,
+    748
+   ]
+  ],
+  [
+   "Desert Eagle | Serpent Strike",
+   4,
+   "Gem Orange",
+   [
+    174,
+    658,
+    757,
+    953
+   ]
+  ],
+  [
+   "Five-SeveN | Kami",
+   2,
+   "Рисунок на затворе",
+   [
+    836
+   ]
+  ],
+  [
+   "Glock-18 | Pink DDPAT",
+   4,
+   "Gem Pink",
+   [
+    255,
+    568,
+    589,
+    600,
+    741
+   ]
+  ],
+  [
+   "MAC-10 | Case Hardened",
+   5,
+   "Синий · топ-10 chescos",
+   [
+    397
+   ]
+  ],
+  [
+   "MP7 | Amberline",
+   4,
+   "Gem Gold",
+   [
+    153,
+    238
+   ]
+  ],
+  [
+   "MP7 | Amberline",
+   4,
+   "Gem White",
+   [
+    356
+   ]
+  ],
+  [
+   "P2000 | Acid Etched",
+   2,
+   "Смайлик",
+   [
+    782
+   ]
+  ],
+  [
+   "P2000 | Granite Marbleized",
+   2,
+   "Хомяк",
+   [
+    125
+   ]
+  ],
+  [
+   "UMP-45 | Minotaur's Labyrinth",
+   2,
+   "Минотавр",
+   [
+    256
+   ]
+  ],
+  [
+   "★ Bayonet | Case Hardened",
+   7,
+   "Синий · топ-10 CSDB",
+   [
+    298,
+    496,
+    556,
+    916,
+    989
+   ]
+  ],
+  [
+   "★ Bayonet | Marble Fade",
+   4,
+   "Fire And Ice",
+   [
+    16,
+    146,
+    241,
+    359,
+    393,
+    412,
+    541,
+    602,
+    649,
+    688,
+    701
+   ]
+  ],
+  [
+   "★ Bowie Knife | Case Hardened",
+   4,
+   "Gem Blue",
+   [
+    494
+   ]
+  ],
+  [
+   "★ Bowie Knife | Case Hardened",
+   5,
+   "Синий · топ-10 chescos",
+   [
+    330,
+    478
+   ]
+  ],
+  [
+   "★ Bowie Knife | Case Hardened",
+   7,
+   "Синий · топ-10 CSDB",
+   [
+    314,
+    466,
+    502,
+    643,
+    702,
+    703,
+    881
+   ]
+  ],
+  [
+   "★ Butterfly Knife | Case Hardened",
+   7,
+   "Синий · топ-10 CSDB",
+   [
+    332,
+    424,
+    458,
+    534,
+    708
+   ]
+  ],
+  [
+   "★ Butterfly Knife | Urban Masked",
+   4,
+   "Gem White",
+   [
+    57,
+    456,
+    704
+   ]
+  ],
+  [
+   "★ Classic Knife | Case Hardened",
+   7,
+   "Синий · топ-10 CSDB",
+   [
+    14,
+    84,
+    180,
+    345,
+    383,
+    468,
+    557
+   ]
+  ],
+  [
+   "★ Classic Knife | Scorched",
+   4,
+   "Gem Black",
+   [
+    28,
+    446,
+    791
+   ]
+  ],
+  [
+   "★ Falchion Knife | Case Hardened",
+   7,
+   "Синий · топ-10 CSDB",
+   [
+    281,
+    628,
+    643,
+    702,
+    854,
+    985
+   ]
+  ],
+  [
+   "★ Flip Knife | Case Hardened",
+   7,
+   "Синий · топ-10 CSDB",
+   [
+    73,
+    262,
+    334,
+    556,
+    700,
+    853,
+    902,
+    916
+   ]
+  ],
+  [
+   "★ Flip Knife | Scorched",
+   4,
+   "Gem Black",
+   [
+    310,
+    994
+   ]
+  ],
+  [
+   "★ Gut Knife | Case Hardened",
+   5,
+   "Синий · топ-10 chescos",
+   [
+    510,
+    776
+   ]
+  ],
+  [
+   "★ Gut Knife | Case Hardened",
+   7,
+   "Синий · топ-10 CSDB",
+   [
+    79,
+    132,
+    183,
+    220,
+    304,
+    364,
+    368,
+    421,
+    439,
+    549
+   ]
+  ],
+  [
+   "★ Karambit | Case Hardened",
+   4,
+   "Blaze",
+   [
+    819,
+    896,
+    939,
+    941
+   ]
+  ],
+  [
+   "★ Karambit | Case Hardened",
+   4,
+   "Gem Blue",
+   [
+    470,
+    902
+   ]
+  ],
+  [
+   "★ Karambit | Case Hardened",
+   4,
+   "Gem Gold",
+   [
+    231,
+    388
+   ]
+  ],
+  [
+   "★ Karambit | Case Hardened",
+   7,
+   "Tier 2 Blue Gem",
+   [
+    868
+   ]
+  ],
+  [
+   "★ Karambit | Case Hardened",
+   7,
+   "Коллекционный · Tier 1 · оборот",
+   [
+    417,
+    897
+   ]
+  ],
+  [
+   "★ Karambit | Case Hardened",
+   7,
+   "Коллекционный · Tier 2 · лицо",
+   [
+    916
+   ]
+  ],
+  [
+   "★ Karambit | Case Hardened",
+   7,
+   "Коллекционный · Tier 2 · оборот",
+   [
+    4,
+    156,
+    249,
+    253,
+    315,
+    354,
+    355,
+    546,
+    654,
+    859,
+    885,
+    915,
+    975
+   ]
+  ],
+  [
+   "★ Karambit | Case Hardened",
+   7,
+   "Коллекционный · Tier 3 · лицо",
+   [
+    9,
+    11,
+    20,
+    25,
+    30,
+    57,
+    59,
+    92,
+    112,
+    138,
+    139,
+    154,
+    179,
+    182,
+    202,
+    216,
+    246,
+    265,
+    273,
+    282,
+    283,
+    306,
+    310,
+    323,
+    330,
+    341,
+    366,
+    371,
+    398,
+    400,
+    407,
+    420,
+    426,
+    429,
+    450,
+    490,
+    499,
+    515,
+    522,
+    530,
+    553,
+    555,
+    575,
+    580,
+    631,
+    632,
+    638,
+    655,
+    664,
+    670,
+    711,
+    713,
+    721,
+    782,
+    798,
+    838,
+    841,
+    844,
+    849,
+    852,
+    856,
+    891,
+    917,
+    919,
+    965,
+    989
+   ]
+  ],
+  [
+   "★ Karambit | Case Hardened",
+   7,
+   "Коллекционный · Tier 3 · оборот",
+   [
+    88,
+    117,
+    176,
+    195,
+    205,
+    293,
+    345,
+    349,
+    356,
+    374,
+    401,
+    430,
+    445,
+    473,
+    476,
+    517,
+    564,
+    570,
+    598,
+    610,
+    613,
+    630,
+    650,
+    671,
+    675,
+    706,
+    715,
+    803,
+    813,
+    821,
+    835,
+    866,
+    878,
+    887,
+    908,
+    924,
+    959,
+    986
+   ]
+  ],
+  [
+   "★ Karambit | Case Hardened",
+   7,
+   "Коллекционный · Tier 4 · лицо",
+   [
+    28,
+    32,
+    38,
+    103,
+    106,
+    116,
+    151,
+    177,
+    185,
+    187,
+    194,
+    244,
+    259,
+    278,
+    284,
+    286,
+    325,
+    334,
+    335,
+    363,
+    381,
+    405,
+    418,
+    424,
+    432,
+    434,
+    468,
+    497,
+    588,
+    595,
+    615,
+    622,
+    652,
+    689,
+    690,
+    694,
+    695,
+    708,
+    749,
+    775,
+    791,
+    793,
+    797,
+    800,
+    839,
+    875,
+    879,
+    913,
+    928,
+    935,
+    942,
+    945,
+    953,
+    961,
+    974,
+    985
+   ]
+  ],
+  [
+   "★ Karambit | Marble Fade",
+   4,
+   "Fire And Ice",
+   [
+    16,
+    146,
+    241,
+    359,
+    393,
+    412,
+    541,
+    602,
+    649,
+    688,
+    701
+   ]
+  ],
+  [
+   "★ Karambit | Marble Fade",
+   7,
+   "Fake Fire & Ice",
+   [
+    413
+   ]
+  ],
+  [
+   "★ Karambit | Urban Masked",
+   4,
+   "Gem White",
+   [
+    947
+   ]
+  ],
+  [
+   "★ Kukri Knife | Case Hardened",
+   7,
+   "Синий · топ-10 CSDB",
+   [
+    263,
+    396,
+    407,
+    913,
+    928
+   ]
+  ],
+  [
+   "★ M9 Bayonet | Case Hardened",
+   7,
+   "Коллекционный · high-tier",
+   [
+    555,
+    670
+   ]
+  ],
+  [
+   "★ M9 Bayonet | Case Hardened",
+   7,
+   "Синий · топ-10 CSDB",
+   [
+    11,
+    105,
+    527,
+    679,
+    796,
+    986
+   ]
+  ],
+  [
+   "★ Navaja Knife | Case Hardened",
+   7,
+   "Синий · топ-10 CSDB",
+   [
+    41,
+    240,
+    313,
+    381,
+    434,
+    449,
+    486,
+    871,
+    995
+   ]
+  ],
+  [
+   "★ Nomad Knife | Case Hardened",
+   7,
+   "Синий · топ-10 CSDB",
+   [
+    468,
+    497,
+    557,
+    640,
+    702,
+    862,
+    961
+   ]
+  ],
+  [
+   "★ Nomad Knife | Scorched",
+   4,
+   "Gem Black",
+   [
+    446,
+    791
+   ]
+  ],
+  [
+   "★ Paracord Knife | Case Hardened",
+   7,
+   "Синий · топ-10 CSDB",
+   [
+    14,
+    144,
+    468,
+    497,
+    557,
+    623
+   ]
+  ],
+  [
+   "★ Paracord Knife | Scorched",
+   4,
+   "Gem Black",
+   [
+    28,
+    446
+   ]
+  ],
+  [
+   "★ Shadow Daggers | Case Hardened",
+   5,
+   "Синий · топ-10 chescos",
+   [
+    138,
+    575,
+    986
+   ]
+  ],
+  [
+   "★ Shadow Daggers | Case Hardened",
+   7,
+   "Синий · топ-10 CSDB",
+   [
+    367,
+    428,
+    671,
+    706
+   ]
+  ],
+  [
+   "★ Shadow Daggers | Scorched",
+   4,
+   "Gem Black",
+   [
+    415,
+    730
+   ]
+  ],
+  [
+   "★ Skeleton Knife | Case Hardened",
+   7,
+   "Синий · топ-10 CSDB",
+   [
+    56,
+    127,
+    468,
+    497,
+    557,
+    575,
+    618,
+    961
+   ]
+  ],
+  [
+   "★ Skeleton Knife | Scorched",
+   4,
+   "Gem Black",
+   [
+    28,
+    446,
+    497,
+    791
+   ]
+  ],
+  [
+   "★ Sport Gloves | Nocts",
+   4,
+   "Gem Black",
+   [
+    125,
+    250,
+    364,
+    441,
+    564,
+    575,
+    580,
+    612,
+    866,
+    869,
+    894,
+    960
+   ]
+  ],
+  [
+   "★ Stiletto Knife | Case Hardened",
+   7,
+   "Синий · топ-10 CSDB",
+   [
+    72,
+    189,
+    278,
+    363,
+    387,
+    396,
+    648,
+    690,
+    872,
+    938
+   ]
+  ],
+  [
+   "★ Survival Knife | Case Hardened",
+   7,
+   "Синий · топ-10 CSDB",
+   [
+    14,
+    127,
+    383,
+    468,
+    495,
+    497,
+    557,
+    640,
+    961
+   ]
+  ],
+  [
+   "★ Talon Knife | Case Hardened",
+   7,
+   "Синий · топ-10 CSDB",
+   [
+    74,
+    200,
+    332,
+    412,
+    471,
+    713,
+    764,
+    847,
+    884,
+    942
+   ]
+  ],
+  [
+   "★ Ursus Knife | Case Hardened",
+   7,
+   "Синий · топ-10 CSDB",
+   [
+    182,
+    214,
+    358,
+    396,
+    398,
+    478,
+    534,
+    913,
+    928
+   ]
+  ],
+  [
+   "★ Ursus Knife | Scorched",
+   4,
+   "Gem Black",
+   [
+    446,
+    791
+   ]
+  ]
+ ],
+ "variants": {
+  "AK-47 | Case Hardened": [
+   "AK-47 | Case Hardened (Battle-Scarred)",
+   "AK-47 | Case Hardened (Factory New)",
+   "AK-47 | Case Hardened (Field-Tested)",
+   "AK-47 | Case Hardened (Minimal Wear)",
+   "AK-47 | Case Hardened (Well-Worn)",
+   "StatTrak™ AK-47 | Case Hardened (Battle-Scarred)",
+   "StatTrak™ AK-47 | Case Hardened (Factory New)",
+   "StatTrak™ AK-47 | Case Hardened (Field-Tested)",
+   "StatTrak™ AK-47 | Case Hardened (Minimal Wear)",
+   "StatTrak™ AK-47 | Case Hardened (Well-Worn)"
+  ],
+  "AWP | Fade": [
+   "AWP | Fade (Factory New)",
+   "AWP | Fade (Minimal Wear)"
+  ],
+  "Desert Eagle | Serpent Strike": [
+   "StatTrak™ Desert Eagle | Serpent Strike (Factory New)"
+  ],
+  "Five-SeveN | Kami": [
+   "Five-SeveN | Kami (Factory New)",
+   "StatTrak™ Five-SeveN | Kami (Factory New)"
+  ],
+  "Glock-18 | Pink DDPAT": [
+   "Glock-18 | Pink DDPAT (Field-Tested)"
+  ],
+  "MAC-10 | Case Hardened": [
+   "MAC-10 | Case Hardened (Battle-Scarred)",
+   "MAC-10 | Case Hardened (Factory New)",
+   "MAC-10 | Case Hardened (Field-Tested)",
+   "MAC-10 | Case Hardened (Minimal Wear)",
+   "MAC-10 | Case Hardened (Well-Worn)"
+  ],
+  "MP7 | Amberline": [
+   "MP7 | Amberline (Factory New)",
+   "StatTrak™ MP7 | Amberline (Factory New)"
+  ],
+  "P2000 | Acid Etched": [
+   "P2000 | Acid Etched (Factory New)",
+   "StatTrak™ P2000 | Acid Etched (Factory New)"
+  ],
+  "P2000 | Granite Marbleized": [
+   "P2000 | Granite Marbleized (Factory New)"
+  ],
+  "UMP-45 | Minotaur's Labyrinth": [
+   "UMP-45 | Minotaur's Labyrinth (Factory New)",
+   "UMP-45 | Minotaur's Labyrinth (Field-Tested)",
+   "UMP-45 | Minotaur's Labyrinth (Minimal Wear)"
+  ],
+  "★ Bayonet | Case Hardened": [
+   "★ Bayonet | Case Hardened (Battle-Scarred)",
+   "★ Bayonet | Case Hardened (Factory New)",
+   "★ Bayonet | Case Hardened (Field-Tested)",
+   "★ Bayonet | Case Hardened (Minimal Wear)",
+   "★ Bayonet | Case Hardened (Well-Worn)",
+   "★ StatTrak™ Bayonet | Case Hardened (Battle-Scarred)",
+   "★ StatTrak™ Bayonet | Case Hardened (Minimal Wear)"
+  ],
+  "★ Bayonet | Marble Fade": [
+   "★ Bayonet | Marble Fade (Factory New)",
+   "★ Bayonet | Marble Fade (Minimal Wear)",
+   "★ StatTrak™ Bayonet | Marble Fade (Factory New)",
+   "★ StatTrak™ Bayonet | Marble Fade (Minimal Wear)"
+  ],
+  "★ Bowie Knife | Case Hardened": [
+   "★ Bowie Knife | Case Hardened (Battle-Scarred)",
+   "★ Bowie Knife | Case Hardened (Field-Tested)",
+   "★ Bowie Knife | Case Hardened (Minimal Wear)",
+   "★ Bowie Knife | Case Hardened (Well-Worn)",
+   "★ StatTrak™ Bowie Knife | Case Hardened (Field-Tested)"
+  ],
+  "★ Butterfly Knife | Case Hardened": [
+   "★ Butterfly Knife | Case Hardened (Battle-Scarred)",
+   "★ Butterfly Knife | Case Hardened (Factory New)",
+   "★ Butterfly Knife | Case Hardened (Field-Tested)",
+   "★ Butterfly Knife | Case Hardened (Minimal Wear)",
+   "★ Butterfly Knife | Case Hardened (Well-Worn)",
+   "★ StatTrak™ Butterfly Knife | Case Hardened (Battle-Scarred)",
+   "★ StatTrak™ Butterfly Knife | Case Hardened (Field-Tested)",
+   "★ StatTrak™ Butterfly Knife | Case Hardened (Minimal Wear)",
+   "★ StatTrak™ Butterfly Knife | Case Hardened (Well-Worn)"
+  ],
+  "★ Butterfly Knife | Urban Masked": [
+   "★ Butterfly Knife | Urban Masked (Battle-Scarred)",
+   "★ Butterfly Knife | Urban Masked (Factory New)",
+   "★ Butterfly Knife | Urban Masked (Field-Tested)",
+   "★ Butterfly Knife | Urban Masked (Minimal Wear)",
+   "★ Butterfly Knife | Urban Masked (Well-Worn)",
+   "★ StatTrak™ Butterfly Knife | Urban Masked (Field-Tested)",
+   "★ StatTrak™ Butterfly Knife | Urban Masked (Minimal Wear)",
+   "★ StatTrak™ Butterfly Knife | Urban Masked (Well-Worn)"
+  ],
+  "★ Classic Knife | Case Hardened": [
+   "★ Classic Knife | Case Hardened (Battle-Scarred)",
+   "★ Classic Knife | Case Hardened (Factory New)",
+   "★ Classic Knife | Case Hardened (Field-Tested)",
+   "★ Classic Knife | Case Hardened (Minimal Wear)",
+   "★ Classic Knife | Case Hardened (Well-Worn)",
+   "★ StatTrak™ Classic Knife | Case Hardened (Minimal Wear)",
+   "★ StatTrak™ Classic Knife | Case Hardened (Well-Worn)"
+  ],
+  "★ Classic Knife | Scorched": [
+   "★ Classic Knife | Scorched (Battle-Scarred)",
+   "★ Classic Knife | Scorched (Field-Tested)",
+   "★ Classic Knife | Scorched (Minimal Wear)",
+   "★ Classic Knife | Scorched (Well-Worn)",
+   "★ StatTrak™ Classic Knife | Scorched (Battle-Scarred)",
+   "★ StatTrak™ Classic Knife | Scorched (Field-Tested)",
+   "★ StatTrak™ Classic Knife | Scorched (Minimal Wear)",
+   "★ StatTrak™ Classic Knife | Scorched (Well-Worn)"
+  ],
+  "★ Falchion Knife | Case Hardened": [
+   "★ Falchion Knife | Case Hardened (Battle-Scarred)",
+   "★ Falchion Knife | Case Hardened (Factory New)",
+   "★ Falchion Knife | Case Hardened (Field-Tested)",
+   "★ Falchion Knife | Case Hardened (Minimal Wear)",
+   "★ Falchion Knife | Case Hardened (Well-Worn)",
+   "★ StatTrak™ Falchion Knife | Case Hardened (Battle-Scarred)",
+   "★ StatTrak™ Falchion Knife | Case Hardened (Field-Tested)"
+  ],
+  "★ Flip Knife | Case Hardened": [
+   "★ Flip Knife | Case Hardened (Battle-Scarred)",
+   "★ Flip Knife | Case Hardened (Field-Tested)",
+   "★ Flip Knife | Case Hardened (Minimal Wear)",
+   "★ Flip Knife | Case Hardened (Well-Worn)",
+   "★ StatTrak™ Flip Knife | Case Hardened (Field-Tested)",
+   "★ StatTrak™ Flip Knife | Case Hardened (Well-Worn)"
+  ],
+  "★ Flip Knife | Scorched": [
+   "★ Flip Knife | Scorched (Battle-Scarred)",
+   "★ Flip Knife | Scorched (Field-Tested)",
+   "★ Flip Knife | Scorched (Minimal Wear)",
+   "★ StatTrak™ Flip Knife | Scorched (Battle-Scarred)",
+   "★ StatTrak™ Flip Knife | Scorched (Field-Tested)",
+   "★ StatTrak™ Flip Knife | Scorched (Well-Worn)"
+  ],
+  "★ Gut Knife | Case Hardened": [
+   "★ Gut Knife | Case Hardened (Battle-Scarred)",
+   "★ Gut Knife | Case Hardened (Factory New)",
+   "★ Gut Knife | Case Hardened (Field-Tested)",
+   "★ Gut Knife | Case Hardened (Minimal Wear)",
+   "★ Gut Knife | Case Hardened (Well-Worn)",
+   "★ StatTrak™ Gut Knife | Case Hardened (Minimal Wear)",
+   "★ StatTrak™ Gut Knife | Case Hardened (Well-Worn)"
+  ],
+  "★ Karambit | Case Hardened": [
+   "★ Karambit | Case Hardened (Battle-Scarred)",
+   "★ Karambit | Case Hardened (Factory New)",
+   "★ Karambit | Case Hardened (Field-Tested)",
+   "★ Karambit | Case Hardened (Minimal Wear)",
+   "★ Karambit | Case Hardened (Well-Worn)",
+   "★ StatTrak™ Karambit | Case Hardened (Battle-Scarred)",
+   "★ StatTrak™ Karambit | Case Hardened (Field-Tested)",
+   "★ StatTrak™ Karambit | Case Hardened (Well-Worn)"
+  ],
+  "★ Karambit | Marble Fade": [
+   "★ Karambit | Marble Fade (Factory New)",
+   "★ Karambit | Marble Fade (Minimal Wear)",
+   "★ StatTrak™ Karambit | Marble Fade (Factory New)"
+  ],
+  "★ Karambit | Urban Masked": [
+   "★ Karambit | Urban Masked (Battle-Scarred)",
+   "★ Karambit | Urban Masked (Field-Tested)",
+   "★ Karambit | Urban Masked (Minimal Wear)",
+   "★ Karambit | Urban Masked (Well-Worn)",
+   "★ StatTrak™ Karambit | Urban Masked (Field-Tested)",
+   "★ StatTrak™ Karambit | Urban Masked (Well-Worn)"
+  ],
+  "★ Kukri Knife | Case Hardened": [
+   "★ Kukri Knife | Case Hardened (Battle-Scarred)",
+   "★ Kukri Knife | Case Hardened (Factory New)",
+   "★ Kukri Knife | Case Hardened (Field-Tested)",
+   "★ Kukri Knife | Case Hardened (Minimal Wear)",
+   "★ Kukri Knife | Case Hardened (Well-Worn)",
+   "★ StatTrak™ Kukri Knife | Case Hardened (Battle-Scarred)",
+   "★ StatTrak™ Kukri Knife | Case Hardened (Factory New)",
+   "★ StatTrak™ Kukri Knife | Case Hardened (Field-Tested)",
+   "★ StatTrak™ Kukri Knife | Case Hardened (Minimal Wear)",
+   "★ StatTrak™ Kukri Knife | Case Hardened (Well-Worn)"
+  ],
+  "★ M9 Bayonet | Case Hardened": [
+   "★ M9 Bayonet | Case Hardened (Battle-Scarred)",
+   "★ M9 Bayonet | Case Hardened (Factory New)",
+   "★ M9 Bayonet | Case Hardened (Field-Tested)",
+   "★ M9 Bayonet | Case Hardened (Minimal Wear)",
+   "★ M9 Bayonet | Case Hardened (Well-Worn)",
+   "★ StatTrak™ M9 Bayonet | Case Hardened (Battle-Scarred)",
+   "★ StatTrak™ M9 Bayonet | Case Hardened (Field-Tested)"
+  ],
+  "★ Navaja Knife | Case Hardened": [
+   "★ Navaja Knife | Case Hardened (Battle-Scarred)",
+   "★ Navaja Knife | Case Hardened (Field-Tested)",
+   "★ Navaja Knife | Case Hardened (Minimal Wear)",
+   "★ Navaja Knife | Case Hardened (Well-Worn)",
+   "★ StatTrak™ Navaja Knife | Case Hardened (Field-Tested)",
+   "★ StatTrak™ Navaja Knife | Case Hardened (Minimal Wear)",
+   "★ StatTrak™ Navaja Knife | Case Hardened (Well-Worn)"
+  ],
+  "★ Nomad Knife | Case Hardened": [
+   "★ Nomad Knife | Case Hardened (Battle-Scarred)",
+   "★ Nomad Knife | Case Hardened (Factory New)",
+   "★ Nomad Knife | Case Hardened (Field-Tested)",
+   "★ Nomad Knife | Case Hardened (Minimal Wear)",
+   "★ Nomad Knife | Case Hardened (Well-Worn)",
+   "★ StatTrak™ Nomad Knife | Case Hardened (Battle-Scarred)",
+   "★ StatTrak™ Nomad Knife | Case Hardened (Field-Tested)",
+   "★ StatTrak™ Nomad Knife | Case Hardened (Minimal Wear)",
+   "★ StatTrak™ Nomad Knife | Case Hardened (Well-Worn)"
+  ],
+  "★ Nomad Knife | Scorched": [
+   "★ Nomad Knife | Scorched (Battle-Scarred)",
+   "★ Nomad Knife | Scorched (Field-Tested)",
+   "★ Nomad Knife | Scorched (Minimal Wear)",
+   "★ Nomad Knife | Scorched (Well-Worn)",
+   "★ StatTrak™ Nomad Knife | Scorched (Field-Tested)",
+   "★ StatTrak™ Nomad Knife | Scorched (Well-Worn)"
+  ],
+  "★ Paracord Knife | Case Hardened": [
+   "★ Paracord Knife | Case Hardened (Battle-Scarred)",
+   "★ Paracord Knife | Case Hardened (Factory New)",
+   "★ Paracord Knife | Case Hardened (Field-Tested)",
+   "★ Paracord Knife | Case Hardened (Minimal Wear)",
+   "★ Paracord Knife | Case Hardened (Well-Worn)",
+   "★ StatTrak™ Paracord Knife | Case Hardened (Battle-Scarred)",
+   "★ StatTrak™ Paracord Knife | Case Hardened (Field-Tested)",
+   "★ StatTrak™ Paracord Knife | Case Hardened (Minimal Wear)",
+   "★ StatTrak™ Paracord Knife | Case Hardened (Well-Worn)"
+  ],
+  "★ Paracord Knife | Scorched": [
+   "★ Paracord Knife | Scorched (Field-Tested)"
+  ],
+  "★ Shadow Daggers | Case Hardened": [
+   "★ Shadow Daggers | Case Hardened (Battle-Scarred)",
+   "★ Shadow Daggers | Case Hardened (Factory New)",
+   "★ Shadow Daggers | Case Hardened (Field-Tested)",
+   "★ Shadow Daggers | Case Hardened (Minimal Wear)",
+   "★ Shadow Daggers | Case Hardened (Well-Worn)",
+   "★ StatTrak™ Shadow Daggers | Case Hardened (Minimal Wear)"
+  ],
+  "★ Shadow Daggers | Scorched": [
+   "★ Shadow Daggers | Scorched (Battle-Scarred)",
+   "★ Shadow Daggers | Scorched (Field-Tested)",
+   "★ Shadow Daggers | Scorched (Minimal Wear)",
+   "★ StatTrak™ Shadow Daggers | Scorched (Battle-Scarred)",
+   "★ StatTrak™ Shadow Daggers | Scorched (Field-Tested)",
+   "★ StatTrak™ Shadow Daggers | Scorched (Minimal Wear)"
+  ],
+  "★ Skeleton Knife | Case Hardened": [
+   "★ Skeleton Knife | Case Hardened (Battle-Scarred)",
+   "★ Skeleton Knife | Case Hardened (Factory New)",
+   "★ Skeleton Knife | Case Hardened (Field-Tested)",
+   "★ Skeleton Knife | Case Hardened (Minimal Wear)",
+   "★ Skeleton Knife | Case Hardened (Well-Worn)",
+   "★ StatTrak™ Skeleton Knife | Case Hardened (Battle-Scarred)",
+   "★ StatTrak™ Skeleton Knife | Case Hardened (Field-Tested)",
+   "★ StatTrak™ Skeleton Knife | Case Hardened (Minimal Wear)",
+   "★ StatTrak™ Skeleton Knife | Case Hardened (Well-Worn)"
+  ],
+  "★ Skeleton Knife | Scorched": [
+   "★ Skeleton Knife | Scorched (Battle-Scarred)",
+   "★ Skeleton Knife | Scorched (Factory New)",
+   "★ Skeleton Knife | Scorched (Field-Tested)",
+   "★ Skeleton Knife | Scorched (Minimal Wear)",
+   "★ Skeleton Knife | Scorched (Well-Worn)",
+   "★ StatTrak™ Skeleton Knife | Scorched (Field-Tested)",
+   "★ StatTrak™ Skeleton Knife | Scorched (Minimal Wear)"
+  ],
+  "★ Sport Gloves | Nocts": [
+   "★ Sport Gloves | Nocts (Battle-Scarred)",
+   "★ Sport Gloves | Nocts (Factory New)",
+   "★ Sport Gloves | Nocts (Field-Tested)",
+   "★ Sport Gloves | Nocts (Minimal Wear)",
+   "★ Sport Gloves | Nocts (Well-Worn)"
+  ],
+  "★ Stiletto Knife | Case Hardened": [
+   "★ StatTrak™ Stiletto Knife | Case Hardened (Battle-Scarred)",
+   "★ StatTrak™ Stiletto Knife | Case Hardened (Field-Tested)",
+   "★ StatTrak™ Stiletto Knife | Case Hardened (Minimal Wear)",
+   "★ StatTrak™ Stiletto Knife | Case Hardened (Well-Worn)",
+   "★ Stiletto Knife | Case Hardened (Battle-Scarred)",
+   "★ Stiletto Knife | Case Hardened (Factory New)",
+   "★ Stiletto Knife | Case Hardened (Field-Tested)",
+   "★ Stiletto Knife | Case Hardened (Minimal Wear)",
+   "★ Stiletto Knife | Case Hardened (Well-Worn)"
+  ],
+  "★ Survival Knife | Case Hardened": [
+   "★ StatTrak™ Survival Knife | Case Hardened (Battle-Scarred)",
+   "★ StatTrak™ Survival Knife | Case Hardened (Field-Tested)",
+   "★ StatTrak™ Survival Knife | Case Hardened (Minimal Wear)",
+   "★ StatTrak™ Survival Knife | Case Hardened (Well-Worn)",
+   "★ Survival Knife | Case Hardened (Battle-Scarred)",
+   "★ Survival Knife | Case Hardened (Factory New)",
+   "★ Survival Knife | Case Hardened (Field-Tested)",
+   "★ Survival Knife | Case Hardened (Minimal Wear)",
+   "★ Survival Knife | Case Hardened (Well-Worn)"
+  ],
+  "★ Talon Knife | Case Hardened": [
+   "★ StatTrak™ Talon Knife | Case Hardened (Battle-Scarred)",
+   "★ StatTrak™ Talon Knife | Case Hardened (Field-Tested)",
+   "★ StatTrak™ Talon Knife | Case Hardened (Minimal Wear)",
+   "★ StatTrak™ Talon Knife | Case Hardened (Well-Worn)",
+   "★ Talon Knife | Case Hardened (Battle-Scarred)",
+   "★ Talon Knife | Case Hardened (Factory New)",
+   "★ Talon Knife | Case Hardened (Field-Tested)",
+   "★ Talon Knife | Case Hardened (Minimal Wear)",
+   "★ Talon Knife | Case Hardened (Well-Worn)"
+  ],
+  "★ Ursus Knife | Case Hardened": [
+   "★ StatTrak™ Ursus Knife | Case Hardened (Battle-Scarred)",
+   "★ StatTrak™ Ursus Knife | Case Hardened (Field-Tested)",
+   "★ StatTrak™ Ursus Knife | Case Hardened (Minimal Wear)",
+   "★ StatTrak™ Ursus Knife | Case Hardened (Well-Worn)",
+   "★ Ursus Knife | Case Hardened (Battle-Scarred)",
+   "★ Ursus Knife | Case Hardened (Factory New)",
+   "★ Ursus Knife | Case Hardened (Field-Tested)",
+   "★ Ursus Knife | Case Hardened (Minimal Wear)",
+   "★ Ursus Knife | Case Hardened (Well-Worn)"
+  ],
+  "★ Ursus Knife | Scorched": [
+   "★ Ursus Knife | Scorched (Battle-Scarred)",
+   "★ Ursus Knife | Scorched (Field-Tested)"
+  ]
+ }
+}

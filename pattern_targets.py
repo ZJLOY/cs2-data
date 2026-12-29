@@ -32,6 +32,8 @@ def select(catalog, history, now, cfg):
                 seed, wear, kind, price, stamp, fl = sale[:6]
                 name = ('StatTrak™ ' if kind=='st' else '') + base + ' (' + WEARS[wear] + ')'
                 name = name.replace('StatTrak™ ★ ', '★ StatTrak™ ')
+                if "variants" in group and name not in group["variants"]:
+                    continue
                 add(name, int(seed), date.fromisoformat(stamp).toordinal()-date(1970,1,1).toordinal(), price, fl)
     for name, rows in history.items():
         seeds = valid.get(pattern_base(name))
@@ -61,7 +63,7 @@ def select(catalog, history, now, cfg):
             if len(prices)<3:
                 prices = [r[1] for r in ordinary[name]]
             baseline = median(prices)*100 if len(prices)>=3 else 0
-            if limit + 1e-8 < baseline:
+            if (0 < baseline < 300) or limit + 1e-8 < baseline:
                 continue
             # The anchor counts as one sale. Only use the outer band when
             # no second event of this seed and variant fits the normal band.
@@ -70,7 +72,7 @@ def select(catalog, history, now, cfg):
                 other_limits = [v for _,x,v in trades if width<abs(x-fl)<=2*width]
             if other_limits and max(other_limits)+1e-8>=baseline:
                 best=max(best,min(limit,max(other_limits)))
-        if best:
+        if best >= 300:
             base=pattern_base(name)
             caps[name][seed]=best
             targets[base][seed]=max(best,targets[base].get(seed,0))

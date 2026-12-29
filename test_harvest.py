@@ -115,7 +115,7 @@ class HarvestTest(unittest.TestCase):
         day = 20000 * 86400
         a, b = "A (Field-Tested)", "B (Field-Tested)"
         db = {"A": [{"seeds": [11]}], "B": [{"seeds": [12]}]}
-        offers = {a: [[1, .2, 11]], b: [[7, .2, 12]]}
+        offers = {a: [[3, .2, 11]], b: [[7, .2, 12]]}
         rows = [[day-i*86400, 5, .201, i] for i in range(1, 4)]
         rows.append([day, 10, .2, 12])
         self.assertEqual([b], priority_sales(offers, {}, db, {}, day+86400, 3600, 100,
@@ -125,6 +125,9 @@ class HarvestTest(unittest.TestCase):
         self.assertEqual([],priority_sales(offers,{},db,fetched,day+86400-300,21600,100,history={b:rows}))
         rows.append([day+2, 10, .2, 12])
         self.assertEqual([a], priority_sales(offers, {}, db, {}, day+86400, 3600, 100,
+                                             limit=1, history={b: rows}))
+        offers[a][0][0] = 2.99
+        self.assertEqual([b], priority_sales(offers, {}, db, {}, day+86400, 3600, 100,
                                              limit=1, history={b: rows}))
 
     def test_listing_bonus_waits_for_history_and_patterns_and_preserves_reserves(self):

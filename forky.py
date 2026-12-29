@@ -931,7 +931,25 @@ for _base, (_id, _author, _styles) in ADDITIONAL_GUIDES.items():
     )
 
 
+# Supplemental public references contain no price estimates.
+def _supplement():
+    import json
+    from pathlib import Path
+    doc = json.loads(Path(__file__).with_name("collectible_seeds.json").read_text("utf8"))
+    sources = {url: site for site, url in doc["sources"].values()}
+    for base, source, label, seeds in doc["groups"]:
+        site, url = doc["sources"][str(source)]
+        GUIDE_URLS.setdefault(base, url)
+        CATALOG.setdefault(base, []).append((site + " · " + label, url, None, seeds))
+    return sources, doc["variants"]
+
+
+SUPPLIERS, VARIANTS = _supplement()
+
+
 def guide_url(base, section):
+    if section in SUPPLIERS:
+        return section
     if isinstance(section, int):
         return f"https://steamcommunity.com/sharedfiles/filedetails/?id={section}"
     if section == "bubba":
@@ -949,7 +967,7 @@ def linked(db, archive):
                  if g.get("source") == "forky"}
         for label, section, tier, seeds in CATALOG[base]:
             group = saved.get((label, guide_url(base, section)))
-            if not group or group.get("guide_tier") != tier or group["seeds"] != list(seeds):
+            if not group or (section in SUPPLIERS and group.get("variants") != VARIANTS[base]) or group.get("guide_tier") != tier or group["seeds"] != list(seeds):
                 missing.add(base)
                 break
     if not missing:
@@ -999,7 +1017,7 @@ def merge(db, sales_by_name, *, only=None):
         v = variant(name)
         if v:
             base, wear, kind = v
-            by_base.setdefault(base, []).append((wear, kind, rows))
+            by_base.setdefault(base, []).append((name, wear, kind, rows))
     for base, definitions in CATALOG.items():
         if only and base not in only:
             continue
@@ -1012,7 +1030,9 @@ def merge(db, sales_by_name, *, only=None):
                      "guide_tier": tier, "source": "forky", "url": guide_url(base, section),
                      "publisher": "Forky" if section else "Steam",
                      "seeds": list(seeds), "sales": []}
-            if section == "bubba":
+            if section in SUPPLIERS:
+                group.update(publisher=SUPPLIERS[section], variants=VARIANTS[base])
+            elif section == "bubba":
                 group["publisher"] = "Steam · Bubba"
             elif isinstance(section, int):
                 group["publisher"] = "Steam · " + ADDITIONAL_GUIDES[base][1]
@@ -1029,8 +1049,8 @@ def merge(db, sales_by_name, *, only=None):
                         if len(row) == 7 and row[0] in seeds}
             groups.append((group, evidence))
             for seed in seeds:
-                lookup.setdefault(seed, []).append(evidence)
-        for wear, kind, rows in by_base.get(base, []):
+                lookup.setdefault(seed, []).append((group, evidence))
+        for name, wear, kind, rows in by_base.get(base, []):
             for row in rows:
                 if len(row) < 5:
                     continue
@@ -1041,8 +1061,9 @@ def merge(db, sales_by_name, *, only=None):
                     continue
                 day = datetime.fromtimestamp(ts, timezone.utc).date().isoformat()
                 sale = (seed, wear, kind, price, day, fl, ts)
-                for evidence in matches:
-                    evidence.add(sale)
+                for group, evidence in matches:
+                    if "variants" not in group or name in group["variants"]:
+                        evidence.add(sale)
         for group, evidence in groups:
             group["sales"] = [list(row) for row in sorted(evidence, key=lambda row: (row[6], row))]
         merged[base] = [group for group, _ in groups] + [g for g in existing if g.get("source") != "forky"]

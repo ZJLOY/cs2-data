@@ -172,7 +172,7 @@ def plain_sale_rows(name, rows, db, usual=None):
     extra = ADDITIONAL_PATTERN_SEEDS.get(base)
     if base not in db and not extra and not any(w in name for w in PATTERN_WORDS):
         return list(rows)
-    rare = {x for g in db.get(base) or [] for x in g["seeds"]}
+    rare = {x for g in db.get(base) or [] if "variants" not in g or name in g["variants"] for x in g["seeds"]}
     if extra:
         rare.update(extra)
     return [r for r in rows if r[3] is not None and int(r[3]) not in rare
