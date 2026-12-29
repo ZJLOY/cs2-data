@@ -341,12 +341,6 @@ def liquid_plan(cfg, wanted, patterns, history, asks, now, size, offset, phase=0
         target = next(targets,None) if letter=="T" else None
         if target:
             if fast:
-                import fast_scan
-                if offset % 2 == 0:
-                    jobs.append(fast_scan.widen(target))
-                    offset += 1
-                    continue
-                offset += 1
                 target["_window"] = [target["min_float"],target["max_float"]]
             # Keep the sales-derived ceiling. Narrow float searches returned no listings.
             target.pop("min_float", None)

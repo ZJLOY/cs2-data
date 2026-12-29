@@ -54,24 +54,20 @@ class TestFast(unittest.TestCase):
             self.assertEqual(len(self.urls),2)
             self.assertEqual(info["requests"],1)
             self.assertFalse(self.fast.retries)
-    def test_precomputed_and_wide(self):
+    def test_bands_are_local_only(self):
         t=1800000000
         rows=[[t-i*10000-5,40,.199+i/100000,i,0] for i in range(100)]
         rows += [[t-i*11000-6,30,.31+i/100000,i+400,0] for i in range(90)]
         plan=cf_trial.liquid_plan(CFG,{N},{},{N:rows},{},t,8,0,fast=self.fast)
         self.assertTrue(any(lo<.21<hi for lo,hi,c in self.fast.bands[N]))
         self.assertTrue(any(lo<.31<hi for lo,hi,c in self.fast.bands[N]))
-        wide=plan[3]
-        base=cf_trial.liquid_plan(CFG,{N},{},{N:rows},{},t,4,1,fast=self.fast)[3]
-        self.assertEqual(wide["max_price"],base["max_price"])
-        self.assertLess(wide["min_float"],wide["_window"][0])
-        self.assertGreater(wide["max_float"],wide["_window"][1])
-        self.assertNotIn("min_float",base)
-        _,info=self.run_plan([wide,base],[result(),result()])
-        self.assertEqual([p["method"] for p in info["pages_audit"]],["float_target_wide","float_target_price"])
-        self.assertFalse(any("_window" in q for q in self.urls))
-        self.assertEqual(info["pages_audit"][0]["window"],wide["_window"])
-        self.assertEqual(info["pages_audit"][1]["cap"],base["max_price"])
+        for offset in range(4):
+            job=cf_trial.liquid_plan(CFG,{N},{},{N:rows},{},t,4,offset,fast=self.fast)[3]
+            self.assertEqual(job["tag"],"float_target_price")
+            _,info=self.run_plan([job],[result()])
+            self.assertFalse({"_window","min_float","max_float"} & self.urls[0].keys())
+            self.assertEqual(info["pages_audit"][0]["window"],job["_window"])
+            self.assertEqual(info["pages_audit"][0]["cap"],job["max_price"])
     def test_refresh_budget(self):
         import day,day_clock,time
         quota=day_clock.Quota(40)

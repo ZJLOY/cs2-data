@@ -4,23 +4,6 @@ import random
 import time
 import urllib.error
 
-import cf_trial
-import float_rules as rules
-
-
-def widen(job):
-    """Expand retrieval only. Preserve the sales window, cap and wear in the audit."""
-    result = dict(job)
-    name = job["market_hash_name"]
-    lo, hi = job["min_float"], job["max_float"]
-    left, right = next(limits for suffix, limits in cf_trial.WEAR_LIMITS.items() if name.endswith(suffix))
-    bounds = rules.skin_float_bounds().get(rules.pattern_base(name), (0, 1))
-    pad = (hi-lo)/2
-    result.update(min_float=round(max(left,bounds[0],lo-pad),8),
-                  max_float=round(min(right,bounds[1],hi+pad),8),
-                  _window=[lo,hi], tag="float_target_wide")
-    return result
-
 
 def recent_slot(queue):
     return next((i for i in reversed(range(len(queue))) if isinstance(queue[i],dict)
