@@ -271,7 +271,7 @@ def demand_price(close, now):
 WEAR_LIMITS = dict(zip(WEAR_SUFFIXES, ((0,.07),(.07,.15),(.15,.38),(.38,.45),(.45,1))))
 
 
-def liquid_targets(cfg, wanted, patterns, history, asks, now, count, offset):
+def liquid_targets(cfg, wanted, patterns, history, asks, now, count, offset, *, bands=None):
     """One well-supported interval per market name. Prices in API cents."""
     day = 86400
     factor = csfloat_net_factor(cfg)
@@ -316,6 +316,8 @@ def liquid_targets(cfg, wanted, patterns, history, asks, now, count, offset):
             cap = buy_cap(sell,factor,cfg)
             if cap<minimum:
                 continue
+            if bands is not None:
+                bands.setdefault(name,[]).append((lo,hi,cap))
             score = (round(cap/(ask*100),4),days,len(hits),-f)
             if best is None or score>best[0]:
                 best = (score,dict(market_hash_name=name,sort_by="lowest_price",tag="float_target",
@@ -330,14 +332,22 @@ def liquid_targets(cfg, wanted, patterns, history, asks, now, count, offset):
     return (pool[start:]+pool[:start])[:count]
 
 
-def liquid_plan(cfg, wanted, patterns, history, asks, now, size, offset, phase=0):
+def liquid_plan(cfg, wanted, patterns, history, asks, now, size, offset, phase=0, *, fast=None):
     schedule = [LIQUID_CYCLE[(phase+i)%20] for i in range(size)]
     count = schedule.count("T")
-    targets = iter(liquid_targets(cfg,wanted,patterns,history,asks,now,count,offset) if count else ())
+    targets = iter(liquid_targets(cfg,wanted,patterns,history,asks,now,count,offset,bands=fast.bands if fast else None) if count or fast else ())
     jobs = []
     for letter in schedule:
         target = next(targets,None) if letter=="T" else None
         if target:
+            if fast:
+                import fast_scan
+                if offset % 2 == 0:
+                    jobs.append(fast_scan.widen(target))
+                    offset += 1
+                    continue
+                offset += 1
+                target["_window"] = [target["min_float"],target["max_float"]]
             # Keep the sales-derived ceiling. Narrow float searches returned no listings.
             target.pop("min_float", None)
             target.pop("max_float", None)

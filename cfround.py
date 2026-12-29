@@ -77,7 +77,7 @@ def discount_pages(cfg, jobs, *, rapid_index=None):
 
 
 def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print, max_requests=None, reserve=10,
-        *, history=None, asks=None):
+        *, history=None, asks=None, fast=None):
     """
     Проход по лотам CSFloat. state — словарь с местами в очередях (cf_rot, cf_prot, cf_hunt) и номерами скинов
     (cf_idx: {скин: [def_index, paint_index]}); функция его обновляет.
@@ -141,9 +141,9 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
         hunt_at = min(13,budget)
         size = max(hunt_at,budget-len(hunt_jobs)-len(pn))
         phase = int(state.get("cf_scan_phase") or 0)
-        plan = liquid_plan(cfg,wanted,pat_db,history or {},asks or {},int(time.time()),size,offset,phase)
+        plan = liquid_plan(cfg,wanted,pat_db,history or {},asks or {},int(time.time()),size,offset,phase,fast=fast)
         plan = discount_pages(cfg, plan)
-        targets = [job for job in plan if job["tag"]=="float_target_price"]
+        targets = [job for job in plan if job["tag"] in ("float_target_price","float_target_wide")]
         jobs = plan[:hunt_at]+hunt_jobs+[(n,"lowest_price") for n in pn]+plan[hunt_at:]
         core,chunk = [],[]
         log(f"CSFloat: целевых {len(targets)} из {size}, охота {len(hunt_jobs)}, паттерны {len(pn)}")
@@ -154,9 +154,22 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
         log(f"CSFloat: поиск по рынку ({sum(j['pages'] for j in scan_jobs)} стр.), охота за номерами — {len(hunt_jobs)} запросов "
             f"(скины с {h_start + 1}-го из {len(hunt_bases)}), лоты по {len(core)} самым ходовым, {len(chunk)} ходовым по очереди "
             f"(с {c_start + 1}-го из {len(rest)}) и {len(pn)} с паттернами (с {p_start + 1}-го из {len(p_all)})...")
-    c_all, info = sources.csfloat_lots(jobs, key, reserve=reserve, log=log, max_requests=max_requests)
+    if fast and liquid:
+        # Start with a fresh page even if the target rotation starts at T.
+        first_index = next((i for i,j in enumerate(jobs)
+                      if isinstance(j,dict) and j.get("tag")=="most_recent"),0)
+        if first_index:
+            jobs.insert(0,jobs.pop(first_index))
+        import fast_scan
+        slot=fast_scan.recent_slot(jobs)
+        if getattr(fast,"refresh",False) and slot is not None and slot>=hunt_at:
+            jobs.pop(slot)
+    c_all, info = sources.csfloat_lots(jobs, key, reserve=reserve, log=log, max_requests=max_requests, **({"fast":fast} if fast else {}))
     if liquid:
         methods = ("float_target_price","most_recent")
+        if fast:
+            methods += ("float_target_wide",)
+            info["fast_scan"] = fast.summary(info)
         if any(j["tag"] == "highest_discount" for j in plan):
             methods += ("highest_discount",)
         actual = {m:sum(p["method"]==m for p in info.get("pages_audit",())) for m in methods}
@@ -170,7 +183,7 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
         info["window_jobs"] = targets
     if targets:
         trial = info.get("trial", {})
-        state["cf_target_rot"] = offset + (actual["float_target_price"] if liquid else trial.get("float_target", {}).get("requests", 0))
+        state["cf_target_rot"] = offset + (actual["float_target_price"]+actual.get("float_target_wide",0) if liquid else trial.get("float_target", {}).get("requests", 0))
         log("Целевой поиск / Best Deal: " + ", ".join(
             f"{arm}: {value['requests']} запросов, {len(value['lots'])} лотов" for arm, value in trial.items()))
     done = info.get("done") or set()

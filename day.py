@@ -397,6 +397,61 @@ def window_summary(runs):
     return summary
 
 
+def refresh_front(deal, lots, info, quota, limit, deadline, fast):
+    """Revisit page one after collecting history, without redating old books."""
+    if not fast or info.get("rate_limited") or info.get("left") is None or not info["requests"]:
+        return
+    if (quota.exhausted() or info["left"]<=quota.floor or time.time()+5>=deadline
+            or info["attempted"]>=limit):
+        return
+    if any(e.get("status")!="retry" for e in info.get("request_errors",())):
+        return
+    jobs=[dict(sort_by="most_recent",tag="most_recent",min_price=int(deal.get("csfloat_scan_min_usd",1)*100),
+               max_price=int((deal.get("csfloat_scan_max_usd") or deal["filters"]["max_price"])*100))]
+    fresh,extra = sources.csfloat_lots(jobs,KEY,reserve=quota,require_quota=True,
+                                        max_requests=1,deadline=deadline,fast=fast)
+    info["attempted"]+=extra["attempted"]
+    info["requests"]+=extra["requests"]
+    if extra.get("rate_limited"):
+        info["rate_limited"]=True
+    if extra["attempted"]:
+        info["left"]=extra.get("left")
+        info["reset"]=extra.get("reset") or info.get("reset")
+    info.setdefault("request_errors",[]).extend(extra.get("request_errors",()))
+    for page in extra.get("pages_audit",()):
+        page["refresh"]=True
+        info.setdefault("pages_audit",[]).append(page)
+        scan=info["liquid_scan"]
+        scan["actual"]["most_recent"]+=1
+        scan["unique_lots"]["most_recent"]=len({i for p in info["pages_audit"] if p["method"]=="most_recent" for i in p["ids"]})
+    for name,offers in fresh.items():
+        by_id={row[4]:row for row in lots.get(name,())}
+        by_id.update({row[4]:row for row in offers})
+        lots[name]=sorted(by_id.values(),key=lambda r:r[0])
+    for key in ("idx","pred","details","created"):
+        info.setdefault(key,{}).update(extra.get(key,{}))
+    for lid,tag in extra["tags"].items():
+        info["tags"].setdefault(lid,tag)
+
+
+def keep_scan(state,info,lots,deal,fast):
+    # One compact archive per run. Keeps cloud measurements through PC downtime.
+    import base64
+    now=int(time.time())
+    state["discount_seen"]=fast.seen
+    info["fast_scan"]=fast.summary(info)
+    print("Fast scan",info["fast_scan"])
+    pages=[p for p in info.get("pages_audit",()) if p["method"] in
+           ("most_recent","highest_discount","float_target_price","float_target_wide","fast_verify")]
+    ids={i for p in pages for i in p["ids"]}
+    names={r[4]:n for n,rows in lots.items() if rules.float_window(n) and "Doppler" not in n
+           and not n.startswith("Souvenir ") for r in rows if r[4] in ids and r[1] is not None
+           and str(r[2]).isdigit() and rules.float_min_buy(deal)<=r[0]<=deal["filters"]["max_price"]}
+    data=dict(pages=pages,names=names,errors=info.get("request_errors",()),summary=info["fast_scan"])
+    blob=base64.b64encode(gzip.compress(json.dumps(data,separators=(",",":")).encode(),compresslevel=3)).decode()
+    state["fast_pages"]=[row for row in state.get("fast_pages",[]) if now-row[0]<30*3600]+[[now,blob]]
+
+
 def main():
     now = datetime.now(MSK)
     state = load("day_state.json", None)
@@ -500,9 +555,13 @@ def main():
         reserve_fn=lambda reset, now: pc_reserve(reset, now) + 8 + margin)
     import history_budget
     history_quota = history_budget.HistoryBudget(CFG["reserve"],data,time.time(),automatic=True)
+    import fast_scan
+    fast=fast_scan.Scan(state.get("discount_seen",{}),int(t),checks=2) if deal.get("csfloat_liquid_search") else None
+    if fast:
+        fast.refresh=True
     lots, info = cfround.run(deal, KEY, wanted, pat_names, pat_db, cbase, v30,
                              rate, state, max_requests=base_limit, reserve=listing_quota,
-                             history=data["sales"], asks=mk.get("csfloat"))
+                             history=data["sales"], asks=mk.get("csfloat"),fast=fast)
     import night_patterns, os
     night = None
     secondary = os.environ.get("CSFLOAT_PATTERN_KEY")
@@ -631,6 +690,13 @@ def main():
     middle_names.update(n for n,v in external.items() if v["offers"] and 5 <= v["offers"][0][0] < 30)
     print(f"Общая очередь: запросов {external_requests}, обновлено наименований {external_updated}")
     pending = sum(data["fetched"].get(name, 0) < t_now for name in ready)
+    if fast:
+        try:
+            refresh_front(deal,lots,info,listing_quota,base_limit,deadline,fast)
+        except Exception as exc:
+            print("::warning::Fresh page skipped",type(exc).__name__)
+            info["left"]=None
+        keep_scan(state,info,lots,deal,fast)
     pc_floor = listing_quota.base
     bonus_budget, bonus_reason = surplus(info,left,pending,base_limit,history_quota,listing_quota,deadline)
     base_listing_left = info["left"]
@@ -644,7 +710,8 @@ def main():
     print(f"Дополнительные лоты CSFloat: бюджет {bonus_budget}, попыток {bonus_attempted}, "
           f"успешных запросов {bonus_succeeded}; {bonus_reason}")
     total_listings = info["requests"] + bonus_attempted
-    audit = {"pages_audit":info.get("pages_audit",[]),"created":info.get("created",{})}
+    audit = {"pages_audit":info.get("pages_audit",[]),"created":info.get("created",{}),
+             "fast_scan":info.get("fast_scan"),"request_errors":info.get("request_errors",[])}
     if info["requests"] or (night and night["unique_lots"]):
         save("cf_lots.json", {"ts": lots_ts, "lots": lots,
                               "window_trial": window_summary(window_runs),
@@ -715,7 +782,7 @@ def main():
           f"осталось запросов {left}")
     json.dump({**listing_status, "night_patterns":night if overnight else None, "day_secondary":None if overnight else night, "updated": now.strftime("%Y-%m-%d %H:%M МСК"), "lots": sum(map(len, lots.values())),
                "pattern_bonus_requests": bonus_attempted, "cf_requests": total_listings, "cf_base_requests": info["requests"],
-               "liquid_scan":info.get("liquid_scan"),"history_lab":lab,"coverage":extra,"pattern_audit":pattern_audit,
+               "fast_scan":info.get("fast_scan"),"liquid_scan":info.get("liquid_scan"),"history_lab":lab,"coverage":extra,"pattern_audit":pattern_audit,
                "quota": {"listings":listing_quota.summary(), "history":history_quota.summary()},
                "exact_seed":exact_seed,"pc_listing_reserve": pc_floor, "cf_base_remaining": base_listing_left, "cf_listing_remaining": info["left"],
                "cf_bonus_budget": bonus_budget, "cf_bonus_requests": bonus_attempted,

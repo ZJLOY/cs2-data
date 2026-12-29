@@ -889,7 +889,7 @@ def _cf_sticker(name):
     return name if name.startswith(("Sticker |", "Patch |")) else "Sticker | " + name
 
 
-def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, deadline=None, require_quota=False):
+def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, deadline=None, require_quota=False, fast=None):
     """
     Лоты CSFloat (нужен ключ), только «купить сейчас». jobs — [(название, sort_by)], где sort_by —
     lowest_price (самые дешёвые) или lowest_float (самые низкие float); по 50 лотов на запрос.
@@ -904,6 +904,8 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
     info["attempted"] = 0
     trial = {arm: {"requests": 0, "lots": set()} for arm in ("best_deal", "float_target", "float_adaptive")}
     stop = False
+    if fast:
+        import fast_scan
     cursors = {}
     queue = list(jobs)
     while queue:
@@ -911,7 +913,7 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
         if stop:
             break
         if isinstance(job, dict):
-            params, pages, tag = {k: v for k, v in job.items() if k not in ("resume", "pages", "tag")}, int(job.get("pages", 1)), job.get("tag")
+            params, pages, tag = {k: v for k, v in job.items() if k not in ("_window", "resume", "pages", "tag")}, int(job.get("pages", 1)), job.get("tag")
             name = None
         else:
             name, sort = job
@@ -924,11 +926,16 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
         if feed:
             cursors[feed] = None
         for _ in range(pages):
-            if max_requests is not None and info["requests"] >= max_requests:
+            if max_requests is not None and info["attempted" if fast else "requests"] >= max_requests:
                 stop = True
                 break
             if hasattr(reserve,"exhausted") and reserve.exhausted():
                 stop = True
+                break
+            if (getattr(fast,"refresh",False) and tag=="most_recent" and info["requests"]>0
+                    and getattr(reserve,"limit",None) and reserve.used+1>=reserve.limit):
+                # Keep the last call for the post-history first page.
+                stop=True
                 break
             floor = reserve(info.get("reset"),time.time()) if callable(reserve) else reserve
             if callable(reserve) and info["requests"] and info["left"] is None:
@@ -944,11 +951,33 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
                 stop = True
                 break
             q = urllib.parse.urlencode({**params, "limit": 50, "type": "buy_now", **({"cursor": cursor} if cursor else {})})
+            audit_page = {"method":tag or "item_"+params.get("sort_by","unknown"),
+                          "ts":int(time.time()), "ids":[], "prices":{}}
             info["attempted"] += 1
             try:
-                raw, h = http_get(f"https://csfloat.com/api/v1/listings?{q}", headers={"Authorization": api_key},
-                                  retries=1 if require_quota else 2, timeout=min(40, remaining_time))
+                url = f"https://csfloat.com/api/v1/listings?{q}"
+                try:
+                    raw,h = http_get(url, headers={"Authorization":api_key},
+                                     retries=1 if require_quota or fast else 2,timeout=min(40,remaining_time))
+                except Exception as exc:
+                    # One transient retry per pass, paid for by dropping a deep page.
+                    slot = fast_scan.recent_slot(queue) if fast else None
+                    if (not fast or fast.retries or not fast_scan.retryable(exc) or slot is None
+                            or info["left"] is None or info["left"]<=floor+1
+                            or (getattr(reserve,"limit",None) and reserve.used+1>=reserve.limit)
+                            or (max_requests and info["attempted"]>=max_requests)
+                            or (deadline and deadline-time.time()<8)):
+                        raise
+                    info.setdefault("request_errors",[]).append({**audit_page,"status":"retry","left":info["left"],
+                                                               "reset":info["reset"],"reason":getattr(exc,"code",None) or "network_error"})
+                    queue.pop(slot)
+                    fast.retries+=1
+                    info["attempted"]+=1
+                    fast_scan.delay()
+                    raw,h = http_get(url,headers={"Authorization":api_key},retries=1,
+                                     timeout=min(22,deadline-time.time()) if deadline else 22)
             except RateLimited:
+                info.setdefault("request_errors", []).append({**audit_page,"status":429})
                 info["rate_limited"] = True
                 log("  CSFloat ограничил запросы — остальное в следующий раз")
                 if require_quota or callable(reserve):
@@ -956,7 +985,8 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
                 stop = True
                 break
             except Exception as e:
-                if require_quota:
+                info.setdefault("request_errors", []).append({**audit_page,"status":getattr(e,"code",None) or "network_error"})
+                if require_quota or (fast and getattr(e,"code",None)!=400):
                     log(f"  CSFloat, дополнительный запрос: {str(e)[:80]}")
                     info["left"] = None
                     stop = True
@@ -985,6 +1015,11 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
             try:
                 d = json.loads(raw)
             except ValueError:
+                if fast:
+                    info.setdefault("request_errors", []).append({**audit_page,"status":"invalid_response"})
+                    info["left"]=None
+                    stop=True
+                    break
                 if not require_quota:
                     raise
                 log("  CSFloat: не удалось прочитать ответ дополнительного запроса")
@@ -992,6 +1027,11 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
                 break
             listings = d.get("data") if isinstance(d, dict) else d
             if not isinstance(listings, list):
+                if fast:
+                    info.setdefault("request_errors", []).append({**audit_page,"status":"invalid_response"})
+                    info["left"]=None
+                    stop=True
+                    break
                 continue
             page = {"method": tag or ("item_" if name else "") + params.get("sort_by", "unknown"), "ts": int(time.time()), "ids": []}
             if tag == "float_target" and params.get("min_price") == 500 and params.get("max_price",3000) < 3000:
@@ -1000,6 +1040,7 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
             info.setdefault("pages_audit", []).append(page)
             if tag in trial:
                 trial[tag]["requests"] += 1
+            current_items = {}
             for x in listings:
                 it = x.get("item") or {}
                 lid, price = str(x.get("id")), (x.get("price") or 0) / 100
@@ -1010,6 +1051,7 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
                     continue
                 page["ids"].append(lid)
                 page["prices"][lid] = x["price"]
+                current_items[lid]=(n,it.get("float_value"))
                 if x.get("created_at"):
                     info.setdefault("created", {})[lid] = _ts(x["created_at"])
                 if tag in trial:
@@ -1017,10 +1059,11 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
                 if lid in seen:
                     # A later named book verifies this ID. Keep its actual ask
                     # in the book and preserve the discovery in pages_audit.
-                    if name != n or params.get("sort_by") != "lowest_price" or info["tags"].get(lid) != "highest_discount":
+                    if (name != n or params.get("sort_by") != "lowest_price" or
+                            (info["tags"].get(lid) != "highest_discount" and not (fast and n in fast.pending))):
                         continue
                     out[n] = [lot for lot in out[n] if lot[4] != lid]
-                    del info["tags"][lid]
+                    info["tags"].pop(lid,None)
                 seen.add(lid)
                 if it.get("def_index") is not None and it.get("paint_index"):
                     info["idx"][n] = (it["def_index"], it["paint_index"])  # номера скина — для поиска по паттернам
@@ -1043,7 +1086,20 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
                 st = tuple((_cf_sticker(s.get("name")), round(s.get("wear") or 0, 3)) for s in it.get("stickers") or [])
                 out.setdefault(n, []).append(
                     (price, it.get("float_value"), it.get("paint_seed"), st, lid, it.get("inspect_link") or ""))
+            cursor_before=cursor
             cursor = d.get("cursor") if isinstance(d, dict) else None
+            if fast:
+                fast.annotate(page,job,params,cursor_before,info)
+                fast.inspect(page,current_items,queue,info)
+                if name in fast.pending:
+                    # Only include actual named results in the verified book.
+                    page["more"] = bool(cursor or len(listings)>=50)
+                    fast.finish(page,name)
+                    if not page["more"] and page["actual"] is None:
+                        out[name]=[row for row in out.get(name,[]) if row[4]!=page["lot"]]
+                        info["tags"].pop(page["lot"],None)
+                        if not out[name]:
+                            out.pop(name)
             if feed:
                 cursors[feed] = cursor
             time.sleep(0.3)
