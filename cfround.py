@@ -59,6 +59,23 @@ def _turn(items, size, state, key):
     return (items[start:] + items[:start])[:size], start
 
 
+def discount_pages(cfg, jobs, *, rapid_index=None):
+    """Reuse recent slots only. Keep page one, target rotation and pattern budgets."""
+    limit = min(2, int((cfg.get("csfloat_scan") or {}).get("highest_discount", 0) or 0))
+    if limit <= 0:
+        return jobs
+    # The unrestricted feed can be entirely Souvenir. Use independent normal
+    # and StatTrak feeds. The PC alternates them within one slot per pass.
+    categories = (1, 2)[:limit] if rapid_index is None else (1 + rapid_index % 2,)
+    result = list(jobs)
+    recent = [i for i, job in enumerate(jobs) if isinstance(job, dict)
+              and job.get("sort_by") == "most_recent" and job.get("pages", 1) == 1]
+    for i, category in zip(recent[1:], categories):
+        result[i] = dict(jobs[i], sort_by="highest_discount", tag="highest_discount",
+                         category=category, max_float=.99999999, resume=True)
+    return result
+
+
 def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print, max_requests=None, reserve=10,
         *, history=None, asks=None):
     """
@@ -125,6 +142,7 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
         size = max(hunt_at,budget-len(hunt_jobs)-len(pn))
         phase = int(state.get("cf_scan_phase") or 0)
         plan = liquid_plan(cfg,wanted,pat_db,history or {},asks or {},int(time.time()),size,offset,phase)
+        plan = discount_pages(cfg, plan)
         targets = [job for job in plan if job["tag"]=="float_target_price"]
         jobs = plan[:hunt_at]+hunt_jobs+[(n,"lowest_price") for n in pn]+plan[hunt_at:]
         core,chunk = [],[]
@@ -139,6 +157,8 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
     c_all, info = sources.csfloat_lots(jobs, key, reserve=reserve, log=log, max_requests=max_requests)
     if liquid:
         methods = ("float_target_price","most_recent")
+        if any(j["tag"] == "highest_discount" for j in plan):
+            methods += ("highest_discount",)
         actual = {m:sum(p["method"]==m for p in info.get("pages_audit",())) for m in methods}
         state["cf_scan_phase"] = (phase+sum(actual.values()))%20
         found = {m:len({lid for p in info.get("pages_audit",()) if p["method"]==m for lid in p["ids"]})

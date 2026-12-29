@@ -1015,7 +1015,12 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
                 if tag in trial:
                     trial[tag]["lots"].add(lid)
                 if lid in seen:
-                    continue
+                    # A later named book verifies this ID. Keep its actual ask
+                    # in the book and preserve the discovery in pages_audit.
+                    if name != n or params.get("sort_by") != "lowest_price" or info["tags"].get(lid) != "highest_discount":
+                        continue
+                    out[n] = [lot for lot in out[n] if lot[4] != lid]
+                    del info["tags"][lid]
                 seen.add(lid)
                 if it.get("def_index") is not None and it.get("paint_index"):
                     info["idx"][n] = (it["def_index"], it["paint_index"])  # номера скина — для поиска по паттернам
