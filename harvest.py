@@ -239,12 +239,12 @@ def build_items():
     bases = pattern_bases() | set(forky.CATALOG) | set(CFG.get("extra_patterns") or [])  # + скины без цен на сайте: копим их продажи
     cheap = {}
     for n, p in price.items():
-        if p and not n.startswith("Souvenir "):
+        if p and not n.startswith(("Souvenir ", "StatTrak", "★ StatTrak")):
             b = pattern_base(n)
             if b in bases:
                 cheap[b] = min(cheap.get(b, p), p)
     ok = {b for b, p in cheap.items() if p <= CFG["patterns_max_usd"]}
-    pat = sorted(n for n in price if pattern_base(n) in ok and not n.startswith("Souvenir ") and n.endswith(")"))
+    pat = sorted(n for n in price if pattern_base(n) in ok and not n.startswith(("Souvenir ", "StatTrak", "★ StatTrak")) and n.endswith(")"))
     f = CFG["liquid"]
     liq = sorted(n for n, (v30, m7) in vol.items() if has_wear(n) and v30 >= f["min_volume_30d"] and m7
                  and f["min_price"] <= m7 <= f["max_price"] and n not in pat)
@@ -262,6 +262,7 @@ def build_items():
 
 def csfloat_sales(name, api_key=None):
     url = f"https://csfloat.com/api/v1/history/{urllib.parse.quote(name, safe='')}/sales"
+    if name.startswith(("Souvenir ", "StatTrak", "★ StatTrak")):return [], None, None
     auth = api_key or KEY
     if api_key:
         raw, h = http_get(url, {"Authorization": api_key}, attempts=1)
@@ -270,6 +271,8 @@ def csfloat_sales(name, api_key=None):
         data, h = get_json(url, {"Authorization": auth} if auth else None)
     if isinstance(data, dict):
         data = data.get("data") or data.get("sales") or []
+    from sources import regular_sale
+    data = [s for s in data if regular_sale(s)]
     out, di = sale_audit.Page(data), None
     for s in data:
         it0 = s.get("item") or {}
@@ -309,7 +312,7 @@ def history_due(data, intervals, now, *, early=False):
     sales = data.get("sales", {})
     queue = []
     for name, hours in intervals.items():
-        if name.startswith("Souvenir "):
+        if name.startswith(("Souvenir ", "StatTrak", "★ StatTrak")):
             continue
         span = windows.get(name)
         if span is None:
@@ -331,7 +334,7 @@ def urgent_order(data, names, protected, now):
     """Apply the tested urgency ordering in blocks, keeping priority and new names in place."""
     order=list(dict.fromkeys(names))
     slots=[i for i,n in enumerate(order) if n not in protected and data["fetched"].get(n)
-           and not n.startswith("Souvenir ") and data.get("retry_after",{}).get(n,0)<=now]
+           and not n.startswith(("Souvenir ", "StatTrak", "★ StatTrak")) and data.get("retry_after",{}).get(n,0)<=now]
     def urgency(n):
         span=data.get("history_windows",{}).get(n) or 86400
         return (now-data["fetched"][n])/max(1,span)
@@ -352,7 +355,7 @@ def collect_sales(data, names, deadline, max_requests, *, attempted=None, use_re
     windows = data.setdefault("history_windows", {})
     if not bonus:
         names=urgent_order(data,names,set(protected),t_now)
-    ready = (n for n in dict.fromkeys(names) if not n.startswith("Souvenir ") and retry_after.get(n, 0) <= t_now)
+    ready = (n for n in dict.fromkeys(names) if not n.startswith(("Souvenir ", "StatTrak", "★ StatTrak")) and retry_after.get(n, 0) <= t_now)
     if liquidity is not None:
         import liquidity_queue
         ready = liquidity_queue.mix(list(ready), data["sales"], now=t_now, **liquidity)
@@ -513,7 +516,7 @@ def only_history(*,probe=False):
     eligible={n for n in data["sales"] if now-data["fetched"].get(n,0)>=6*3600}
     if probe:
         # Keep the regular cadence and per-response checks. No retries on a limit.
-        names=sorted((n for n in eligible if has_wear(n) and not n.startswith("Souvenir ")
+        names=sorted((n for n in eligible if has_wear(n) and not n.startswith(("Souvenir ", "StatTrak", "★ StatTrak"))
                       and data.get("retry_after",{}).get(n,0)<=now),
                      key=lambda n:(data["fetched"].get(n,0),n))[:50]
         attempted=set()

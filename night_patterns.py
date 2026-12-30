@@ -57,7 +57,7 @@ def search(state, catalog, lots, info, budget, key, deadline):
         valid={int(s) for g in catalog.get(pattern_base(name),[]) for s in g['seeds']}
         for offer in offers:
             lid=str(offer[4])
-            if lid in seen or offer[2] not in valid or name.startswith('Souvenir '):
+            if lid in seen or offer[2] not in valid or name.startswith(("Souvenir ", "StatTrak", "★ StatTrak")):
                 continue
             seen.add(lid)
             lots.setdefault(name,[]).append(offer)
@@ -101,7 +101,7 @@ def history_names(data, catalog, priority, now, excluded):
     fetched=data.get('fetched',{})
     others=sorted(data.get('sales',{}), key=lambda n:(fetched.get(n,0),n))
     return [n for n in dict.fromkeys(list(priority)+others)
-            if n not in excluded and not n.startswith('Souvenir ') and pattern_base(n) in catalog
+            if n not in excluded and not n.startswith(("Souvenir ", "StatTrak", "★ StatTrak")) and pattern_base(n) in catalog
             and now-fetched.get(n,0)>=21600 and data.get('retry_after',{}).get(n,0)<=now]
 
 
@@ -113,7 +113,7 @@ def record_run(state, audit, overnight):
 def daytime_names(data, due, now, excluded):
     fetched = data.get("fetched", {})
     retry = data.get("retry_after", {})
-    return sorted({n for n in due if n not in excluded and not n.startswith("Souvenir ")
+    return sorted({n for n in due if n not in excluded and not n.startswith(("Souvenir ", "StatTrak", "★ StatTrak"))
                    and now - fetched.get(n, 0) >= 86400 and retry.get(n, 0) <= now},
                   key=lambda n: (fetched.get(n, 0), n))
 

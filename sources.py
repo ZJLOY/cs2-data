@@ -705,15 +705,26 @@ def harvest_hunt(url=HARVEST_URL.replace("sales.json.gz", "hunt.json")):
     return json.loads(raw)
 
 
+def regular_sale(s):
+    # Some completed-sale records contain no listing type.
+    item = s.get("item") or {}
+    return not (s.get("type") == "auction" or s.get("listing_type") == "auction"
+                or s.get("auction_details") or item.get("is_stattrak") or item.get("is_souvenir")
+                or (item.get("market_hash_name") or "").startswith(("StatTrak", "★ StatTrak", "Souvenir ")))
+
+
 def csfloat_sales(name, api_key=None):
     """Последние продажи предмета на CSFloat (до 40): [{ts, price($), float}]. Ключ не обязателен.
     Продажи, где цену заметно задают наклейки (дороже 30% цены продажи), пропускаем."""
+    if name.startswith(("Souvenir ", "StatTrak", "★ StatTrak")):return []
     url = f"https://csfloat.com/api/v1/history/{urllib.parse.quote(name, safe='')}/sales"
     data, _ = get_json(url, headers={"Authorization": api_key} if api_key else None)
     if isinstance(data, dict):
         data = data.get("data") or data.get("sales") or []
     out = []
     for s in data:
+        if not regular_sale(s):
+            continue
         price = s.get("price")
         ts = _ts(s.get("sold_at"))
         if not price or not ts:

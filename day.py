@@ -632,7 +632,8 @@ def main():
     print(f"История CSFloat: в начале очереди редкие лоты — {len(pattern_priority)}, "
           f"лоты с потенциальной прибылью и малой выборкой — {len(float_priority)}")
     deadline = t0 + float(CFG.get("day_time_budget_s", 600))
-    due = list(dict.fromkeys(due))
+    due = [n for n in dict.fromkeys(due) if not n.startswith(("Souvenir ", "StatTrak", "★ StatTrak"))]
+    external = {n:v for n,v in external.items() if not n.startswith(("Souvenir ", "StatTrak", "★ StatTrak"))}
     due = insert_external_history(due, external, pattern_first, positive, values=values)
     baseline_order = []
     due, reserved_external = reserve_external(due, external, checks, data["sales"], pat_db,
