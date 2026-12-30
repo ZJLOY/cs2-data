@@ -43,7 +43,7 @@ def wanted_names(cfg, sp_raw):
     flt = cfg["filters"]
     out = set()
     for n, r in sp_raw.items():
-        if n.startswith(("Souvenir ", "StatTrak", "★ StatTrak")):
+        if n.startswith("Souvenir "):
             continue
         p = r.get("m7") or r.get("min_price")
         if (r.get("v30") or 0) >= flt["min_volume_30d"] and p and float_min_buy(cfg) <= p <= flt["max_price"]:
@@ -59,13 +59,15 @@ def _turn(items, size, state, key):
     return (items[start:] + items[:start])[:size], start
 
 
-def discount_pages(cfg, jobs, *, rapid_index=None):
+def discount_pages(cfg, jobs, *, rapid_index=None, turn=0):
     """Reuse recent slots only. Keep page one, target rotation and pattern budgets."""
     limit = min(2, int((cfg.get("csfloat_scan") or {}).get("highest_discount", 0) or 0))
     if limit <= 0:
         return jobs
-    # Continue the regular buy-now feed using its cursor.
-    categories = (1,) * limit if rapid_index is None else (1,)
+    # Give half the previous HD allocation back to the recent feed.
+    if rapid_index is not None and rapid_index % 2:
+        return jobs
+    categories = (1 + ((rapid_index // 2 if rapid_index is not None else turn) % 2),)
     result = list(jobs)
     recent = [i for i, job in enumerate(jobs) if isinstance(job, dict)
               and job.get("sort_by") == "most_recent" and job.get("pages", 1) == 1]
@@ -83,8 +85,8 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
     Возвращает (лоты {название: [(цена, float, номер, наклейки, id, ссылка)]}, info как у sources.csfloat_lots).
     """
     n_cf = int(cfg.get("csfloat_lots_items", 70) or 0)
-    wanted = {n for n in wanted if not n.startswith(("Souvenir ", "StatTrak", "★ StatTrak"))}
-    pat_names = {n for n in pat_names if not n.startswith(("Souvenir ", "StatTrak", "★ StatTrak"))}
+    wanted = {n for n in wanted if not n.startswith("Souvenir ")}
+    pat_names = {n for n in pat_names if not n.startswith("Souvenir ")}
     by_vol = lambda n: -(v30.get(n) or 0)
     ranked = sorted((n for n in wanted if cbase(n)), key=by_vol)
     n_core = min(n_cf, int(cfg.get("csfloat_lots_core", 20)))
@@ -141,7 +143,9 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
         size = max(hunt_at,budget-len(hunt_jobs)-len(pn))
         phase = int(state.get("cf_scan_phase") or 0)
         plan = liquid_plan(cfg,wanted,pat_db,history or {},asks or {},int(time.time()),size,offset,phase,fast=fast)
-        plan = discount_pages(cfg, plan)
+        turn = int(state.get("discount_turn",0))
+        plan = discount_pages(cfg, plan, turn=turn)
+        state["discount_turn"] = turn+1
         targets = [job for job in plan if job["tag"] in ("float_target_price","float_target_wide")]
         jobs = plan[:hunt_at]+hunt_jobs+[(n,"lowest_price") for n in pn]+plan[hunt_at:]
         core,chunk = [],[]

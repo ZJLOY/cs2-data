@@ -78,7 +78,7 @@ def plan(names,data,now,external,patterns,pattern_order,offset=0,*,size=20,daily
     journal=data.get("sale_journal",{})
     retry=data.get("retry_after",{})
     def allowed(n):
-        return not n.startswith(("Souvenir ", "StatTrak", "★ StatTrak")) and retry.get(n,0)<=now
+        return not n.startswith("Souvenir ") and retry.get(n,0)<=now
     age=lambda n: now-fetched.get(n,0)
     def risk(n):
         span=windows.get(n) or 3*DAY

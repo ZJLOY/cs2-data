@@ -47,7 +47,7 @@ def select(catalog, history, now, cfg):
     caps = defaultdict(dict)
     targets = defaultdict(dict)
     for (name,seed), trades in events.items():
-        if name.startswith(("Souvenir ", "StatTrak", "★ StatTrak")) or len(trades)<2:
+        if name.startswith("Souvenir ") or len(trades)<2:
             continue
         width = float_window(name)
         if name not in ordinary:

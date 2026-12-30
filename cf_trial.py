@@ -355,7 +355,7 @@ def liquid_targets(cfg, wanted, patterns, history, asks, now, count, offset, *, 
             if best is None or score>best[0]:
                 best=(score,dict(market_hash_name=name,sort_by="lowest_price",tag="float_target",
                                  min_float=lo,max_float=hi,min_price=minimum,max_price=cap))
-        if best and not name.startswith(("Souvenir ", "StatTrak", "★ StatTrak")):ranked.append(best)
+        if best and not name.startswith("Souvenir "):ranked.append(best)
     ranked.sort(key=lambda pair:pair[0],reverse=True)
     pool=[job for _,job in ranked[:LIQUID_POOL_SIZE]]
     if not pool:return []

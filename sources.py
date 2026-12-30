@@ -709,14 +709,14 @@ def regular_sale(s):
     # Some completed-sale records contain no listing type.
     item = s.get("item") or {}
     return not (s.get("type") == "auction" or s.get("listing_type") == "auction"
-                or s.get("auction_details") or item.get("is_stattrak") or item.get("is_souvenir")
-                or (item.get("market_hash_name") or "").startswith(("StatTrak", "★ StatTrak", "Souvenir ")))
+                or s.get("auction_details") or item.get("is_souvenir")
+                or (item.get("market_hash_name") or "").startswith("Souvenir "))
 
 
 def csfloat_sales(name, api_key=None):
     """Последние продажи предмета на CSFloat (до 40): [{ts, price($), float}]. Ключ не обязателен.
     Продажи, где цену заметно задают наклейки (дороже 30% цены продажи), пропускаем."""
-    if name.startswith(("Souvenir ", "StatTrak", "★ StatTrak")):return []
+    if name.startswith("Souvenir "):return []
     url = f"https://csfloat.com/api/v1/history/{urllib.parse.quote(name, safe='')}/sales"
     data, _ = get_json(url, headers={"Authorization": api_key} if api_key else None)
     if isinstance(data, dict):
@@ -930,9 +930,11 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
             name, sort = job
             params, pages, tag = {"market_hash_name": name, "sort_by": sort}, 1, None
         # Resume interleaved feeds within this round only. Never refetch page one.
-        if (params.get("market_hash_name") or "").startswith(("Souvenir ", "StatTrak", "★ StatTrak")):
+        if (params.get("market_hash_name") or "").startswith("Souvenir "):
             continue
-        params["category"] = 1
+        # A named book must match its variant. Broad feeds include both kinds.
+        if params.get("market_hash_name"):
+            params["category"] = 2 if params["market_hash_name"].startswith(("StatTrak", "★ StatTrak")) else 1
         feed = tuple(sorted(params.items())) if isinstance(job,dict) and job.get("resume") else None
         if feed in cursors and not cursors[feed]:
             continue
@@ -1061,7 +1063,11 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
                 if x.get("type", "buy_now") != "buy_now" or x.get("state", "listed") != "listed" or price <= 0:
                     continue
                 n = it.get("market_hash_name") or name
-                if not n or n.startswith(("Souvenir ", "StatTrak", "★ StatTrak")) or it.get("is_stattrak") or it.get("is_souvenir"):
+                if not n or n.startswith("Souvenir ") or it.get("is_souvenir"):
+                    continue
+                if params.get("market_hash_name") and n!=params["market_hash_name"]:
+                    continue
+                if it.get("is_stattrak") and not n.startswith(("StatTrak","★ StatTrak")):
                     continue
                 page["ids"].append(lid)
                 page["prices"][lid] = x["price"]

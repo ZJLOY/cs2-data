@@ -252,9 +252,9 @@ class PatternBudgetTests(unittest.TestCase):
         jobs=get.call_args.args[0]
         # No history in this fixture: missing targets fall back to Most Recent.
         self.assertTrue(cfg['csfloat_liquid_search'])
-        self.assertEqual([j['sort_by'] for j in jobs[:3]],['most_recent','highest_discount','highest_discount'])
-        self.assertEqual([j['category'] for j in jobs[1:3]], [1, 1])
-        self.assertEqual(sum(isinstance(j,dict) and j['sort_by']=='most_recent' for j in jobs),61)
+        self.assertEqual([j['sort_by'] for j in jobs[:3]],['most_recent','highest_discount','most_recent'])
+        self.assertEqual([j['category'] for j in jobs[1:2]], [1])
+        self.assertEqual(sum(isinstance(j,dict) and j['sort_by']=='most_recent' for j in jobs),62)
         self.assertTrue(all(isinstance(j,tuple) for j in jobs[13:36]))
         self.assertEqual(sum(isinstance(j,tuple) and j[0] in patterns for j in jobs),23)
         self.assertEqual(sum(j.get('pages',1) if isinstance(j,dict) else 1 for j in jobs),86)

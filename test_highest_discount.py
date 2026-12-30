@@ -17,11 +17,12 @@ class HighestDiscountTest(unittest.TestCase):
         jobs = [target] + [feed] * 10
         self.assertEqual(cfround.discount_pages({}, jobs), jobs)
         self.assertEqual(cfround.discount_pages(self.cfg, jobs[:2]), jobs[:2])
-        for index in (0, 1):
+        self.assertEqual(cfround.discount_pages(self.cfg,jobs,rapid_index=1),jobs)
+        for index in (0, 2):
             result = cfround.discount_pages(self.cfg, jobs, rapid_index=index)
             self.assertEqual(result[:2], jobs[:2])
             self.assertEqual(result[3:], jobs[3:])
-            self.assertEqual(result[2]["category"], 1)
+            self.assertEqual(result[2]["category"], 1+index//2)
             self.assertEqual(result[2]["tag"], "highest_discount")
         self.assertTrue(all("category" not in j for j in jobs))
 
@@ -40,15 +41,15 @@ class HighestDiscountTest(unittest.TestCase):
             _, info = cfround.run(self.cfg, '', set(), set(), {}, lambda n: 1, {}, 90, state,
                                   log=lambda *_: None, max_requests=6)
         self.assertEqual(len(urls), 6)
-        self.assertEqual([u.get('category') for u in urls], [['1']]*6)
-        self.assertEqual([u.get('cursor') for u in urls], [None,None,['2'],['1'],['4'],['5']])
-        for q in urls[1:3]:
+        self.assertEqual([u.get('category') for u in urls], [None,['1'],None,None,None,None])
+        self.assertEqual([u.get('cursor') for u in urls], [None,None,['1'],['3'],['4'],['5']])
+        for q in urls[1:2]:
             self.assertEqual(q["sort_by"], ["highest_discount"])
             self.assertEqual(q["min_price"], ["50"])
             self.assertEqual(q["max_price"], ["30000"])
             self.assertEqual(q["max_float"], ["0.99999999"])
         self.assertEqual(state["cf_scan_phase"], 6)
-        self.assertEqual(info["liquid_scan"]["actual"], dict(most_recent=4,highest_discount=2,float_target_price=0))
+        self.assertEqual(info["liquid_scan"]["actual"], dict(most_recent=5,highest_discount=1,float_target_price=0))
 
     def test_named_recheck_updates_discount_without_duplicate(self):
         job = dict(sort_by="highest_discount", tag="highest_discount", category=1)
@@ -71,7 +72,8 @@ class HighestDiscountTest(unittest.TestCase):
         with patch.object(sources, "http_get", return_value=(
                 json.dumps(dict(data=rows)), {"x-ratelimit-remaining":"99"})) as fetch, patch.object(sources.time,"sleep"):
             lots,_ = sources.csfloat_lots([("StatTrak™ A","lowest_price"),("A","lowest_price")],"")
-        self.assertEqual(fetch.call_count,1)
+        self.assertEqual(fetch.call_count,2)
+        self.assertIn("category=2",fetch.call_args_list[0].args[0])
         self.assertEqual(list(lots),["A"])
         self.assertEqual([r[4] for r in lots["A"]],["1"])
 
