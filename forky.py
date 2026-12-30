@@ -941,10 +941,10 @@ def _supplement():
         site, url = doc["sources"][str(source)]
         GUIDE_URLS.setdefault(base, url)
         CATALOG.setdefault(base, []).append((site + " · " + label, url, None, seeds))
-    return sources, doc["variants"]
+    return sources
 
 
-SUPPLIERS, VARIANTS = _supplement()
+SUPPLIERS = _supplement()
 
 
 def guide_url(base, section):
@@ -967,7 +967,7 @@ def linked(db, archive):
                  if g.get("source") == "forky"}
         for label, section, tier, seeds in CATALOG[base]:
             group = saved.get((label, guide_url(base, section)))
-            if not group or (section in SUPPLIERS and group.get("variants") != VARIANTS[base]) or group.get("guide_tier") != tier or group["seeds"] != list(seeds):
+            if not group or (section in SUPPLIERS and "variants" in group) or group.get("guide_tier") != tier or group["seeds"] != list(seeds):
                 missing.add(base)
                 break
     if not missing:
@@ -1031,7 +1031,7 @@ def merge(db, sales_by_name, *, only=None):
                      "publisher": "Forky" if section else "Steam",
                      "seeds": list(seeds), "sales": []}
             if section in SUPPLIERS:
-                group.update(publisher=SUPPLIERS[section], variants=VARIANTS[base])
+                group.update(publisher=SUPPLIERS[section])
             elif section == "bubba":
                 group["publisher"] = "Steam · Bubba"
             elif isinstance(section, int):

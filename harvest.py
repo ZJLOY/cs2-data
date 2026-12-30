@@ -152,13 +152,13 @@ def hunt(items, idx, max_requests, *, in_window=None, rotation=None, reserve=Non
             break
         visited += 1
         if base not in idx:  # номера скина ещё не знаем — узнаём по одному лоту любого износа
-            name = next((n for n in items.get("patterns", []) if pattern_base(n) == base), None)
+            name = next((n for n in items.get("patterns", []) if pattern_base(n) == base and not n.startswith(("StatTrak", "★ StatTrak", "Souvenir "))), None)
             if not name:
                 continue
             done += 1
             try:
                 d0, h = get_json("https://csfloat.com/api/v1/listings?" + urllib.parse.urlencode(
-                    {"market_hash_name": name, "limit": 1, "type": "buy_now"}), {"Authorization": KEY})
+                    {"market_hash_name": name, "limit": 1, "type": "buy_now", "category": 1}), {"Authorization": KEY})
                 if h.get("x-ratelimit-remaining") is not None:
                     left = int(h["x-ratelimit-remaining"])
                 if quota:
@@ -181,8 +181,8 @@ def hunt(items, idx, max_requests, *, in_window=None, rotation=None, reserve=Non
                 break
             part = chunks.pop(0)
             done += 1
-            q = urllib.parse.urlencode({"def_index": idx[base][0], "paint_index": idx[base][1], "type": "buy_now",
-                                        "paint_seed": ",".join(map(str, part)), "min_price": 300, "sort_by": "lowest_price",
+            q = urllib.parse.urlencode({"def_index": idx[base][0], "paint_index": idx[base][1], "type": "buy_now", "category": 1,
+                                        "paint_seed": ",".join(map(str, part)), "sort_by": "lowest_price",
                                         "max_price": min(cap,max(items.get("limits",{}).get(base,{}).get(s,cap) for s in part)), "limit": 50})
             try:
                 d, h = get_json("https://csfloat.com/api/v1/listings?" + q, {"Authorization": KEY})
@@ -208,9 +208,9 @@ def hunt(items, idx, max_requests, *, in_window=None, rotation=None, reserve=Non
             succeeded += 1
             for x in (d.get("data") if isinstance(d, dict) else d) or []:
                 it = x.get("item") or {}
-                if x.get("state", "listed") != "listed" or not x.get("price"):
+                if x.get("type","buy_now") != "buy_now" or x.get("state", "listed") != "listed" or not x.get("price"):
                     continue
-                if (it.get("market_hash_name") or "").startswith("Souvenir "):
+                if it.get("is_stattrak") or it.get("is_souvenir") or (it.get("market_hash_name") or "").startswith(("Souvenir ", "StatTrak", "★ StatTrak")):
                     continue
                 pred = (x.get("reference") or {}).get("predicted_price")
                 lots.append([it.get("market_hash_name"), x["price"] / 100, it.get("float_value"), it.get("paint_seed"),

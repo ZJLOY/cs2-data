@@ -43,7 +43,7 @@ def wanted_names(cfg, sp_raw):
     flt = cfg["filters"]
     out = set()
     for n, r in sp_raw.items():
-        if n.startswith("Souvenir "):
+        if n.startswith(("Souvenir ", "StatTrak", "★ StatTrak")):
             continue
         p = r.get("m7") or r.get("min_price")
         if (r.get("v30") or 0) >= flt["min_volume_30d"] and p and float_min_buy(cfg) <= p <= flt["max_price"]:
@@ -64,9 +64,8 @@ def discount_pages(cfg, jobs, *, rapid_index=None):
     limit = min(2, int((cfg.get("csfloat_scan") or {}).get("highest_discount", 0) or 0))
     if limit <= 0:
         return jobs
-    # The unrestricted feed can be entirely Souvenir. Use independent normal
-    # and StatTrak feeds. The PC alternates them within one slot per pass.
-    categories = (1, 2)[:limit] if rapid_index is None else (1 + rapid_index % 2,)
+    # Continue the regular buy-now feed using its cursor.
+    categories = (1,) * limit if rapid_index is None else (1,)
     result = list(jobs)
     recent = [i for i, job in enumerate(jobs) if isinstance(job, dict)
               and job.get("sort_by") == "most_recent" and job.get("pages", 1) == 1]
@@ -84,8 +83,8 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
     Возвращает (лоты {название: [(цена, float, номер, наклейки, id, ссылка)]}, info как у sources.csfloat_lots).
     """
     n_cf = int(cfg.get("csfloat_lots_items", 70) or 0)
-    wanted = {n for n in wanted if not n.startswith("Souvenir ")}
-    pat_names = {n for n in pat_names if not n.startswith("Souvenir ")}
+    wanted = {n for n in wanted if not n.startswith(("Souvenir ", "StatTrak", "★ StatTrak"))}
+    pat_names = {n for n in pat_names if not n.startswith(("Souvenir ", "StatTrak", "★ StatTrak"))}
     by_vol = lambda n: -(v30.get(n) or 0)
     ranked = sorted((n for n in wanted if cbase(n)), key=by_vol)
     n_core = min(n_cf, int(cfg.get("csfloat_lots_core", 20)))
@@ -129,7 +128,7 @@ def run(cfg, key, wanted, pat_names, pat_db, cbase, v30, rate, state, log=print,
         seeds.sort(key=lambda seed: -limits.get(seed, 0))
         for i in range(0, len(seeds), ch):
             hunt_jobs.append({"def_index": cf_idx[b][0], "paint_index": cf_idx[b][1],
-                              "paint_seed": ",".join(map(str, seeds[i:i + ch])), "min_price": 300,
+                              "paint_seed": ",".join(map(str, seeds[i:i + ch])),
                               "sort_by": "lowest_price", "max_price": min(int(p_budget * 100), max(limits.get(s, int(p_budget * 100)) for s in seeds[i:i+ch])), "tag": "hunt"})
     # Старый порядок сохранён для конфигураций без целевого поиска.
     first = [j for j in scan_jobs if j["sort_by"] == "most_recent"]

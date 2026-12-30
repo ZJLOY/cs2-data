@@ -21,7 +21,7 @@ class HighestDiscountTest(unittest.TestCase):
             result = cfround.discount_pages(self.cfg, jobs, rapid_index=index)
             self.assertEqual(result[:2], jobs[:2])
             self.assertEqual(result[3:], jobs[3:])
-            self.assertEqual(result[2]["category"], index+1)
+            self.assertEqual(result[2]["category"], 1)
             self.assertEqual(result[2]["tag"], "highest_discount")
         self.assertTrue(all("category" not in j for j in jobs))
 
@@ -40,8 +40,8 @@ class HighestDiscountTest(unittest.TestCase):
             _, info = cfround.run(self.cfg, '', set(), set(), {}, lambda n: 1, {}, 90, state,
                                   log=lambda *_: None, max_requests=6)
         self.assertEqual(len(urls), 6)
-        self.assertEqual([u.get('category') for u in urls], [None,['1'],['2'],None,None,None])
-        self.assertEqual([u.get('cursor') for u in urls], [None,None,None,['1'],['4'],['5']])
+        self.assertEqual([u.get('category') for u in urls], [['1']]*6)
+        self.assertEqual([u.get('cursor') for u in urls], [None,None,['2'],['1'],['4'],['5']])
         for q in urls[1:3]:
             self.assertEqual(q["sort_by"], ["highest_discount"])
             self.assertEqual(q["min_price"], ["50"])
@@ -61,6 +61,19 @@ class HighestDiscountTest(unittest.TestCase):
         self.assertNotIn("123", info["tags"])
         self.assertEqual(info['pages_audit'][0]['method'], 'highest_discount')
         self.assertEqual(info['pages_audit'][0]['prices'], {'123':500})
+
+    def test_mixed_response(self):
+        item = dict(market_hash_name="A", float_value=.2, paint_seed=10)
+        a = dict(id=1, price=150, type="buy_now", item=item)
+        rows = [a,dict(a,id=2,type="auction"),dict(a,id=3,item=dict(item,is_stattrak=True)),
+                dict(a,id=4,item=dict(item,market_hash_name="★ StatTrak™ A")),
+                dict(a,id=5,item=dict(item,is_souvenir=True))]
+        with patch.object(sources, "http_get", return_value=(
+                json.dumps(dict(data=rows)), {"x-ratelimit-remaining":"99"})) as fetch, patch.object(sources.time,"sleep"):
+            lots,_ = sources.csfloat_lots([("StatTrak™ A","lowest_price"),("A","lowest_price")],"")
+        self.assertEqual(fetch.call_count,1)
+        self.assertEqual(list(lots),["A"])
+        self.assertEqual([r[4] for r in lots["A"]],["1"])
 
     def test_quota_and_untouched_tag(self):
         listing = dict(id=123, price=500, item=dict(market_hash_name="A", float_value=.2, paint_seed=10))

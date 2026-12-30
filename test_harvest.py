@@ -115,7 +115,7 @@ class HarvestTest(unittest.TestCase):
         day = 20000 * 86400
         a, b = "A (Field-Tested)", "B (Field-Tested)"
         db = {"A": [{"seeds": [11]}], "B": [{"seeds": [12]}]}
-        offers = {a: [[3, .2, 11]], b: [[7, .2, 12]]}
+        offers = {a: [[1, .2, 11]], b: [[7, .2, 12]]}
         rows = [[day-i*86400, 5, .201, i] for i in range(1, 4)]
         rows.append([day, 10, .2, 12])
         self.assertEqual([b], priority_sales(offers, {}, db, {}, day+86400, 3600, 100,
@@ -125,9 +125,6 @@ class HarvestTest(unittest.TestCase):
         self.assertEqual([],priority_sales(offers,{},db,fetched,day+86400-300,21600,100,history={b:rows}))
         rows.append([day+2, 10, .2, 12])
         self.assertEqual([a], priority_sales(offers, {}, db, {}, day+86400, 3600, 100,
-                                             limit=1, history={b: rows}))
-        offers[a][0][0] = 2.99
-        self.assertEqual([b], priority_sales(offers, {}, db, {}, day+86400, 3600, 100,
                                              limit=1, history={b: rows}))
 
     def test_listing_bonus_waits_for_history_and_patterns_and_preserves_reserves(self):
@@ -256,7 +253,7 @@ class PatternBudgetTests(unittest.TestCase):
         # No history in this fixture: missing targets fall back to Most Recent.
         self.assertTrue(cfg['csfloat_liquid_search'])
         self.assertEqual([j['sort_by'] for j in jobs[:3]],['most_recent','highest_discount','highest_discount'])
-        self.assertEqual([j['category'] for j in jobs[1:3]], [1, 2])
+        self.assertEqual([j['category'] for j in jobs[1:3]], [1, 1])
         self.assertEqual(sum(isinstance(j,dict) and j['sort_by']=='most_recent' for j in jobs),61)
         self.assertTrue(all(isinstance(j,tuple) for j in jobs[13:36]))
         self.assertEqual(sum(isinstance(j,tuple) and j[0] in patterns for j in jobs),23)

@@ -919,6 +919,9 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
             name, sort = job
             params, pages, tag = {"market_hash_name": name, "sort_by": sort}, 1, None
         # Resume interleaved feeds within this round only. Never refetch page one.
+        if (params.get("market_hash_name") or "").startswith(("Souvenir ", "StatTrak", "★ StatTrak")):
+            continue
+        params["category"] = 1
         feed = tuple(sorted(params.items())) if isinstance(job,dict) and job.get("resume") else None
         if feed in cursors and not cursors[feed]:
             continue
@@ -1047,7 +1050,7 @@ def csfloat_lots(jobs, api_key, reserve=10, log=print, max_requests=None, *, dea
                 if x.get("type", "buy_now") != "buy_now" or x.get("state", "listed") != "listed" or price <= 0:
                     continue
                 n = it.get("market_hash_name") or name
-                if not n or n.startswith("Souvenir "):
+                if not n or n.startswith(("Souvenir ", "StatTrak", "★ StatTrak")) or it.get("is_stattrak") or it.get("is_souvenir"):
                     continue
                 page["ids"].append(lid)
                 page["prices"][lid] = x["price"]
